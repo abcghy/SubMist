@@ -8,7 +8,11 @@ setbuf(stdout, nil)
 let folder = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
 let shots = URL(fileURLWithPath: CommandLine.arguments[1])
 @MainActor var failures = 0
-@MainActor let manager = MainActor.assumeIsolated { BlurManager(defaults: UserDefaults(suiteName: "submist-players")!) }
+@MainActor let manager = MainActor.assumeIsolated {
+  let defaults = UserDefaults(suiteName: "submist-players")!
+  let permission = ScreenCapturePermission(preferences: AppPreferences(defaults: defaults), defaults: defaults)
+  return BlurManager(screenCapture: permission, defaults: defaults)
+}
 
 @MainActor func check(_ ok: Bool, _ what: String, _ detail: String = "") {
   if !ok { failures += 1 }

@@ -16,6 +16,7 @@
 | `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
 | `ToolbarLayout` | 工具栏（上方/下方/内部）、样式面板与尺寸提示的位置计算 |
+| `ScreenCapturePermissionFlow` | 录屏权限处于哪种状态，引导显示哪一页，什么时候才能向系统请求 |
 
 以后还会放进来的：按网站匹配配置、从 OCR 结果判断哪些是字幕。
 
@@ -46,6 +47,8 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | `ToolbarPanel` | 非激活悬停工具栏、调整工具栏和样式面板 |
 | `AdjustPanel` | 调整位置时可以拖动的边框 |
 | `AreaPicker` | 画框 |
+| `ScreenCapturePermission` | 唯一向系统查询和请求权限的地方。识别字幕从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，别的功能不碰它 |
+| `ScreenCaptureGuide` | 录屏权限的引导页 |
 | `PrivateGaussian` | 唯一使用私有 API 的地方 |
 | `WindowList`、`ScreenGeometry` | 读取系统窗口列表，换算两套坐标 |
 
