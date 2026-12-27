@@ -196,6 +196,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
   }
 
   func updateWindowTitles() {
+    manager.screenCapture.updateWindowTitle()
     settingsWindow?.title = preferences.localized("SubMist Settings")
     onboardingWindow?.title = preferences.localized("Welcome to SubMist")
   }

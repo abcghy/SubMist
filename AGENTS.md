@@ -58,6 +58,8 @@ gh workflow run players.yml --ref 分支名   # 在云端用真实的 Safari、Q
 - `NSVisualEffectView` 在视频上接近纯灰，不要用。
 - 用 `CGWindowListCreateImageFromArray` 截图时，画面按传入的顺序合成，不能证明真实层级，要看窗口列表。
 - GitHub 上苹果芯片的 macOS 机器经常排不上队，所以 CI 只用 Intel 的，苹果芯片版本只编译不运行。
+- 从终端或 IDE 启动的程序沿用它们的录屏权限，`macOS/Checks` 里的 `CGPreflightScreenCaptureAccess()` 可能直接返回 true，权限流程要用替身测。要看真实应用查没查权限，用 `/usr/bin/log show --info --debug --predicate 'subsystem == "com.apple.TCC"'`；zsh 里的 `log` 是另一个命令。
+- `NSWindow(contentViewController:)` 配 SwiftUI 内容时，窗口要过一会儿才有尺寸，先 `setContentSize` 再 `center()`。
 
 ## Code Review Rules
 

@@ -14,12 +14,14 @@ final class AppModel {
   init() {
     let preferences = AppPreferences()
     self.preferences = preferences
-    let manager = BlurManager(onHotKeyIssues: { issues in
-      // Avoid blocking the first-launch guide with a modal alert; conflicts remain visible in the menu and Settings.
-      guard preferences.hasCompletedOnboarding else { return }
-      HotKeys.presentIssues(
-        issues, table: preferences.localizationTable, bundle: preferences.localizationBundle, locale: preferences.locale)
-    })
+    let manager = BlurManager(
+      screenCapture: ScreenCapturePermission(preferences: preferences),
+      onHotKeyIssues: { issues in
+        // Avoid blocking the first-launch guide with a modal alert; conflicts remain visible in the menu and Settings.
+        guard preferences.hasCompletedOnboarding else { return }
+        HotKeys.presentIssues(
+          issues, table: preferences.localizationTable, bundle: preferences.localizationBundle, locale: preferences.locale)
+      })
     self.manager = manager
     let windows = AppWindows(manager: manager, preferences: preferences)
     self.windows = windows

@@ -241,6 +241,16 @@
         }
       }
     },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续授权"
+          }
+        }
+      }
+    },
     "Could not register %@ (%@).": {
       "localizations": {
         "zh-Hans": {
@@ -287,6 +297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在字幕的位置拖出一块区域"
+          }
+        }
+      }
+    },
+    "Draw Area Instead": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改为手动画框"
           }
         }
       }
@@ -501,6 +521,16 @@
         }
       }
     },
+    "If you decline or decide later, you can still draw the blur area yourself. That needs no permission.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝或稍后再说，仍然可以手动画框，不需要任何权限。"
+          }
+        }
+      }
+    },
     "Include Command, Option, or Control. One-shot shortcuts may also use F1–F20.": {
       "localizations": {
         "zh-Hans": {
@@ -631,6 +661,16 @@
         }
       }
     },
+    "Not Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后再说"
+          }
+        }
+      }
+    },
     "Not Set": {
       "localizations": {
         "zh-Hans": {
@@ -651,12 +691,42 @@
         }
       }
     },
+    "Only when you ask SubMist to find subtitles, it takes a few still pictures of the current player to see where they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在你让 SubMist 识别字幕时，才截取当前播放器的几帧画面，找出字幕在哪里。"
+          }
+        }
+      }
+    },
     "Open Login Items…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "打开登录项设置…"
+          }
+        }
+      }
+    },
+    "Open System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置"
+          }
+        }
+      }
+    },
+    "Open System Settings → Privacy & Security → %@, and turn on SubMist.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开“系统设置 → 隐私与安全性 → %@”，把 SubMist 打开。"
           }
         }
       }
@@ -687,6 +757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "随时偷看与控制"
+          }
+        }
+      }
+    },
+    "Pictures are processed only on this Mac. They are never saved or uploaded, and no audio is recorded.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面只在这台电脑上处理，绝不保存、不上传，也不录声音。"
           }
         }
       }
@@ -827,6 +907,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复默认"
+          }
+        }
+      }
+    },
+    "Screen & System Audio Recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录屏与系统录音"
+          }
+        }
+      }
+    },
+    "Screen Recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录屏"
+          }
+        }
+      }
+    },
+    "Screen Recording Permission": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕录制权限"
+          }
+        }
+      }
+    },
+    "Screen recording is turned off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕录制权限没有打开"
           }
         }
       }
@@ -1027,6 +1147,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "SubMist 会遮住字幕，帮你专注练听力。"
+          }
+        }
+      }
+    },
+    "Subtitle detection needs screen recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别字幕需要屏幕录制权限"
+          }
+        }
+      }
+    },
+    "Then quit SubMist and open it again. If macOS offers “Quit & Reopen”, choose that.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后退出并重新打开 SubMist。系统询问时选“退出并重新打开”。"
+          }
+        }
+      }
+    },
+    "Turn on SubMist in System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置里打开 SubMist"
           }
         }
       }
