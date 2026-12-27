@@ -12,25 +12,34 @@ struct BrowserAccess: Sendable {
 
   var permission: @Sendable (pid_t, Bool) -> Bool = { pid, prompt in
     let target = NSAppleEventDescriptor(processIdentifier: pid)
-    return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, prompt) == noErr
+    return withExtendedLifetime(target) {
+      AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, prompt) == noErr
+    }
   }
 
-  var read: @Sendable (pid_t, String) -> WebsiteDomain? = { pid, id in
-    // Use the running process, never launch a browser or compile scripts against its dictionary.
-    let safari = id.hasPrefix("com.apple.Safari")
-    let window = object(code("cwin"), OSType(formAbsolutePosition), NSAppleEventDescriptor(int32: 1), .null())
-    let tab = object(OSType(typeProperty), OSType(formPropertyID), NSAppleEventDescriptor(typeCode: code(safari ? "cTab" : "acTa")), window)
-    let url = object(OSType(typeProperty), OSType(formPropertyID), NSAppleEventDescriptor(typeCode: code(safari ? "pURL" : "URL ")), tab)
+  var read: @Sendable (pid_t, String) -> WebsiteRead = { pid, id in
     let event = NSAppleEventDescriptor(
       eventClass: kAECoreSuite, eventID: kAEGetData,
       targetDescriptor: NSAppleEventDescriptor(processIdentifier: pid), returnID: AEReturnID(kAutoGenerateReturnID),
       transactionID: AETransactionID(kAnyTransactionID))
-    event.setParam(url, forKeyword: keyDirectObject)
+    event.setParam(urlQuery(id), forKeyword: keyDirectObject)
     guard let reply = try? event.sendEvent(options: [.waitForReply, .neverInteract, .dontRecord], timeout: 0.25),
-      let value = reply.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+      (reply.paramDescriptor(forKeyword: keyErrorNumber)?.int32Value ?? 0) == 0,
+      let value = reply.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, !value.isEmpty
+    else { return .failed }
+    guard
       value.prefix(8).lowercased() == "https://" || value.prefix(7).lowercased() == "http://"
-    else { return nil }
-    return WebsiteDomain(value)
+    else { return .page(nil) }
+    return .page(WebsiteDomain(value))
+  }
+
+  static func urlQuery(_ id: String) -> NSAppleEventDescriptor {
+    // Use the running process, never launch a browser or compile scripts against its dictionary.
+    let safari = id.hasPrefix("com.apple.Safari")
+    let window = object(
+      code(id == "company.thebrowser.Browser" ? "WiND" : "cwin"), OSType(formAbsolutePosition), NSAppleEventDescriptor(int32: 1), .null())
+    let tab = object(OSType(typeProperty), OSType(formPropertyID), NSAppleEventDescriptor(typeCode: code(safari ? "cTab" : "acTa")), window)
+    return object(OSType(typeProperty), OSType(formPropertyID), NSAppleEventDescriptor(typeCode: code(safari ? "pURL" : "URL ")), tab)
   }
 
   private static func code(_ text: String) -> OSType {

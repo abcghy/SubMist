@@ -40,3 +40,20 @@ public struct WebsiteDomain: Hashable, Codable, Sendable {
     try container.encode(name)
   }
 }
+
+public enum WebsiteRead: Sendable {
+  case failed
+  case page(WebsiteDomain?)
+
+  public var domain: WebsiteDomain? {
+    if case .page(let domain) = self { return domain }
+    return nil
+  }
+
+  /// A front-tab query is only meaningful for the same window before and after the request.
+  public func canRestore(requested: Int?, front: Int?, tracked: Int?) -> Bool {
+    guard let requested, requested == front, tracked == nil || tracked == requested else { return false }
+    if case .failed = self { return tracked == nil }
+    return true
+  }
+}

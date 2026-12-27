@@ -110,3 +110,18 @@ func rejectsUnreadableStore(_ json: String) {
     #expect(throws: DecodingError.self) { try JSONDecoder().decode(AppProfileStore.self, from: Data(json.utf8)) }
   }
 }
+
+@Test func websiteReadBelongsToTrackedWindow() {
+  let page = WebsiteRead.page(WebsiteDomain("example.com"))
+  #expect(page.canRestore(requested: 1, front: 1, tracked: 1))
+  #expect(!page.canRestore(requested: 1, front: 2, tracked: 2))
+  #expect(!page.canRestore(requested: 2, front: 2, tracked: 1))
+  #expect(!page.canRestore(requested: nil, front: nil, tracked: nil))
+  #expect(page.canRestore(requested: 1, front: 1, tracked: nil))
+}
+
+@Test func failedReadPreservesLiveBlurButNonWebPageRestoresFallback() {
+  #expect(!WebsiteRead.failed.canRestore(requested: 1, front: 1, tracked: 1))
+  #expect(WebsiteRead.failed.canRestore(requested: 1, front: 1, tracked: nil))
+  #expect(WebsiteRead.page(nil).canRestore(requested: 1, front: 1, tracked: 1))
+}

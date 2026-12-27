@@ -188,3 +188,9 @@ private func safariInFullScreen() -> PlayerTracker {
   #expect(PlayerTracker.frontPlayer(owner: 7, in: windows)?.id == 4)
   #expect(PlayerTracker.frontPlayer(owner: 9, in: windows) == nil)
 }
+
+@Test func browserTabCannotBelongToAPlayerBehindASmallWindow() {
+  let small = window(2, Rect(x: 0, y: 0, width: 260, height: 300))
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [small, window(1)]) == nil)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [window(3, owner: 8), window(1), small])?.id == 1)
+}

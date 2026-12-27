@@ -52,7 +52,7 @@ final class AppBlur: Identifiable {
   var strength: BlurStrength { didSet { onStateChange?() } }
   @ObservationIgnored private var lastPeeking = false
   @ObservationIgnored private var lastWindows: [WindowSnapshot] = []
-  @ObservationIgnored private var lastPlayerID: Int
+  @ObservationIgnored private(set) var lastPlayerID: Int
 
   @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
   @ObservationIgnored private var hoverTimer: Timer?

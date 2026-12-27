@@ -309,9 +309,9 @@ final class BlurManager {
     let pid = pid_t(player.owner)
     var domain: WebsiteDomain?
     if rememberWebsites, let id, browser.supports(id), permissions[pid] == true,
-      PlayerTracker.frontPlayer(owner: player.owner, in: windows)?.id == player.id
+      PlayerTracker.frontBrowserPlayer(owner: player.owner, in: windows)?.id == player.id
     {
-      domain = browser.read(pid, id)
+      domain = browser.read(pid, id).domain
     }
     let saved = id.flatMap { profiles.match($0, domain: domain) }
     for old in blurs where old.owner == player.owner || (id != nil && old.bundleIdentifier == id) { detach(old) }
@@ -365,13 +365,12 @@ final class BlurManager {
   }
 
   private func restoreFrontApp() {
+    // Activation must re-stack even an unchanged blur before a browser query or the next slow tick.
+    defer { refresh() }
     lookup?.cancel()
     pendingRestore = nil
     pendingProfile = nil
-    guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier else {
-      refresh()
-      return
-    }
+    guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier else { return }
     guard rememberWebsites, browser.supports(id) else {
       restore(app, profile: profiles[id])
       return
@@ -382,28 +381,36 @@ final class BlurManager {
     // Only the Settings button may prompt. Never put browser I/O on the window tracking timer.
     lookup = Task { [weak self, browser] in
       repeat {
-        let (allowed, domain) = await Task.detached {
+        let requested = hasSites ? PlayerTracker.frontBrowserPlayer(owner: Int(pid), in: WindowList.onScreen())?.id : nil
+        let (allowed, result) = await Task.detached {
           let allowed = browser.permission(pid, false)
-          return (allowed, allowed && hasSites ? browser.read(pid, id) : nil)
+          return (allowed, allowed && requested != nil ? browser.read(pid, id) : .page(nil))
         }.value
         guard !Task.isCancelled, app.isActive, !app.isTerminated else { return }
         if self?.permissions[pid] != allowed { self?.permissions[pid] = allowed }
         guard hasSites, let store = self?.profiles else { return }
-        self?.restore(app, profile: store.match(id, domain: domain))
-        guard allowed, self != nil else { return }
+        let front = PlayerTracker.frontBrowserPlayer(owner: Int(pid), in: WindowList.onScreen())?.id
+        let tracked = self?.blurs.first { $0.owner == Int(pid) }?.lastPlayerID
+        if !allowed || result.canRestore(requested: requested, front: front, tracked: tracked) {
+          if self?.restore(app, profile: store.match(id, domain: result.domain)) == true { self?.refresh() }
+        }
+        guard allowed else { return }
         try? await Task.sleep(for: .seconds(2))
       } while !Task.isCancelled
     }
   }
 
-  private func restore(_ app: NSRunningApplication, profile: SavedAppProfile?) {
+  @discardableResult
+  private func restore(_ app: NSRunningApplication, profile: SavedAppProfile?) -> Bool {
+    var changed = false
     if let live = blurs.first(where: { $0.bundleIdentifier == app.bundleIdentifier && $0.isRunning }) {
-      guard live.profileID != profile?.id else { return }
+      guard live.profileID != profile?.id else { return false }
       detach(live)
+      changed = true
     }
     pendingRestore = profile?.isEnabled == true ? app : nil
     pendingProfile = profile
-    refresh()
+    return changed || pendingRestore != nil
   }
 
   private func restoreIfReady(_ windows: [WindowSnapshot]) {

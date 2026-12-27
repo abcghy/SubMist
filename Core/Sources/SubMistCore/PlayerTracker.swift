@@ -134,6 +134,12 @@ public struct PlayerTracker: Sendable {
     windows.first { $0.owner == owner && canPlay($0) }
   }
 
+  /// A browser reports its front tab even when that window is too small to play video.
+  public static func frontBrowserPlayer(owner: Int, in windows: [WindowSnapshot]) -> WindowSnapshot? {
+    guard let front = windows.first(where: { $0.owner == owner && $0.isNormalLevel }), canPlay(front) else { return nil }
+    return front
+  }
+
   private static func canPlay(_ window: WindowSnapshot) -> Bool {
     window.isNormalLevel && window.frame.width >= minimumWidth && window.frame.height >= minimumHeight
   }

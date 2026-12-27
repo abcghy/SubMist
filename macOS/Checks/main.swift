@@ -101,6 +101,29 @@ setbuf(stdout, nil)
   check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
   guard let live = restored.blurs.first else { return }
   check(live.area == area && live.style == .gaussian && live.strength == .strong, "restores adjusted area and independent appearance")
+  func checkReturn(_ blur: AppBlur, _ label: String) {
+    var gaps: [Int] = []
+    for i in 0..<8 {
+      guard activate(other) else { break }
+      spin(0.52 + Double(i % 4) * 0.055)
+      stand.send("front")
+      var start: TimeInterval?
+      let finished = wait(1) {
+        let windows = WindowList.onScreen()
+        guard let player = windows.firstIndex(where: { $0.owner == Int(stand.process.processIdentifier) && $0.frame.height > 150 }),
+          let chat = windows.firstIndex(where: { $0.owner == Int(other.process.processIdentifier) && $0.frame.height > 150 }),
+          player < chat
+        else { return false }
+        start = start ?? ProcessInfo.processInfo.systemUptime
+        return windows.firstIndex(where: { $0.id == blur.panel.windowNumber }).map { $0 < player } == true
+      }
+      guard finished != nil, let start else { break }
+      gaps.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+    }
+    let limit = ProcessInfo.processInfo.environment["CI"] == nil ? 80 : 300
+    check(gaps.count == 8 && gaps.max()! < limit, "bundled player returns promptly, " + label, "ms: \(gaps)")
+  }
+  checkReturn(live, "default")
   restored.setShown(false, for: live)
   check(activate(other) && activate(stand), "switch away and back while hidden")
   spin(0.3)
@@ -116,7 +139,18 @@ setbuf(stdout, nil)
       "com.vivaldi.Vivaldi", "org.chromium.Chromium",
     ].allSatisfy(access.supports) && !access.supports("org.mozilla.firefox") && !access.supports(id),
     "only supported browsers use Automation")
-  let state = OSAllocatedUnfairLock(initialState: (allowed: false, prompts: 0, reads: 0, site: WebsiteDomain("example.com")))
+  for (browser, expected) in [("company.thebrowser.Browser", "WiND"), ("com.google.Chrome", "cwin")] {
+    let url = BrowserAccess.urlQuery(browser)
+    let tab = url.forKeyword(AEKeyword(keyAEContainer))
+    let window = tab?.forKeyword(AEKeyword(keyAEContainer))
+    func code(_ value: String) -> OSType { value.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+    check(
+      window?.forKeyword(AEKeyword(keyAEDesiredClass))?.typeCodeValue == code(expected)
+        && tab?.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue == code("acTa")
+        && url.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue == code("URL "), "URL query matches " + browser)
+  }
+  let state = OSAllocatedUnfairLock(
+    initialState: (allowed: false, prompts: 0, reads: 0, slow: false, fail: false, site: WebsiteDomain("example.com")))
   let mock = BrowserAccess(
     supports: { $0 == id },
     permission: { _, prompt in
@@ -126,9 +160,10 @@ setbuf(stdout, nil)
       }
     },
     read: { _, _ in
-      state.withLock {
+      if state.withLock({ $0.slow }) { Thread.sleep(forTimeInterval: 0.2) }
+      return state.withLock {
         $0.reads += 1
-        return $0.site
+        return $0.fail ? .failed : .page($0.site)
       }
     })
   restored.unregisterHotKeys()
@@ -166,6 +201,48 @@ setbuf(stdout, nil)
   check(
     wait(3) { manager.blurs.first?.area == site.area && manager.blurs.first?.style == .solid } != nil,
     "switching back restores website area and style")
+  guard let video = manager.blurs.first else { return }
+  state.withLock { $0.slow = true }
+  checkReturn(video, "200 ms browser reply")
+  state.withLock { $0.slow = false }
+  func poll() -> Bool {
+    let before = state.withLock { $0.reads }
+    guard wait(3, until: { state.withLock { $0.reads > before } }) != nil else { return false }
+    spin(0.1)
+    return true
+  }
+  state.withLock { $0.fail = true }
+  check(poll() && manager.blurs.first === video && video.panel.isVisible, "failed read keeps site instead of falling back")
+  state.withLock {
+    $0.fail = false
+    $0.site = nil
+  }
+  stand.send("sibling")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id != video.lastPlayerID } != nil
+      && poll() && manager.blurs.first === video && video.panel.isVisible, "another browser window cannot move blur to app fallback")
+  manager.deleteProfile(id)
+  check(poll() && manager.blurs.first === video && video.panel.isVisible, "another window cannot remove a site-only blur")
+  state.withLock { $0.fail = true }
+  stand.send("front")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id == video.lastPlayerID } != nil
+      && poll() && manager.blurs.first === video && video.panel.isVisible, "timeout keeps a site-only blur")
+  stand.send("sibling")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id != video.lastPlayerID } != nil,
+    "sibling window returns to front")
+  state.withLock {
+    $0.fail = false
+    $0.site = site.domain
+  }
+  manager.add(box)
+  let manual = manager.blurs.first
+  check(
+    poll() && manual?.domain == nil && manual?.panel.isVisible == true && manager.blurs.first === manual,
+    "front site cannot replace a manual selection in a background window")
+  stand.send("front")
+  check(wait(3) { manager.blurs.first?.domain == site.domain } != nil, "returning to tracked window resumes site matching")
   state.withLock { $0.allowed = false }
   check(
     wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
