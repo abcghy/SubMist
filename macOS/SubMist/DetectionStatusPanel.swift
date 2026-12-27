@@ -11,6 +11,7 @@ final class DetectionStatusPanel {
     case scanning
     case found
     case notFound
+    case languageNotFound(SubtitleMaskLanguage)
   }
 
   private static let horizontalBleed = 14.0
@@ -38,13 +39,19 @@ final class DetectionStatusPanel {
     return id == -1 ? [] : [id]
   }
 
-  init(preferences: AppPreferences, onRetry: @escaping () -> Void, onDrawManually: @escaping () -> Void) {
+  init(
+    preferences: AppPreferences,
+    onRetry: @escaping () -> Void,
+    onDrawManually: @escaping () -> Void,
+    onBlurAllLanguages: @escaping () -> Void = {}
+  ) {
     self.preferences = preferences
     self.model = DetectionStatusViewModel(preferences: preferences)
     panel = NonActivatingPanel(levelOffset: 2)
 
     model.onRetry = onRetry
     model.onDrawManually = onDrawManually
+    model.onBlurAllLanguages = onBlurAllLanguages
     model.onContentSize = { [weak self] size in
       self?.handleContentSize(size)
     }
@@ -169,8 +176,18 @@ final class DetectionStatusPanel {
       case .scanning: preferences.localized("Finding subtitles…")
       case .found: preferences.localized("Aligned to subtitles")
       case .notFound: preferences.localized("No subtitles found. Try again when someone speaks.")
+      case .languageNotFound(let target): Self.languageNotFoundMessage(for: target, preferences: preferences)
       }
     AccessibilityNotification.Announcement(message).post()
+  }
+
+  fileprivate static func languageNotFoundMessage(for target: SubtitleMaskLanguage, preferences: AppPreferences) -> String {
+    switch target {
+    case .chinese: preferences.localized("No Chinese subtitles found.")
+    case .english: preferences.localized("No English subtitles found.")
+    case .japanese: preferences.localized("No Japanese subtitles found.")
+    case .all: preferences.localized("No subtitles found. Try again when someone speaks.")
+    }
   }
 }
 
@@ -186,6 +203,7 @@ private final class DetectionStatusViewModel {
 
   @ObservationIgnored var onRetry: () -> Void = {}
   @ObservationIgnored var onDrawManually: () -> Void = {}
+  @ObservationIgnored var onBlurAllLanguages: () -> Void = {}
   @ObservationIgnored var onContentSize: (CGSize) -> Void = { _ in }
 
   init(preferences: AppPreferences) {
@@ -273,6 +291,36 @@ private struct DetectionStatusView: View {
         }
         statusCapsule {
           HStack(spacing: 4) {
+            StatusActionButton(
+              title: model.preferences.localized("Try Again"),
+              usesAdaptiveGlass: model.usesAdaptiveGlass,
+              reduceMotion: model.reduceMotion,
+              action: { model.onRetry() }
+            )
+            StatusActionButton(
+              title: model.preferences.localized("Draw Manually"),
+              usesAdaptiveGlass: model.usesAdaptiveGlass,
+              reduceMotion: model.reduceMotion,
+              action: { model.onDrawManually() }
+            )
+          }
+          .padding(4)
+        }
+      case .languageNotFound(let target):
+        statusCapsule {
+          Text(DetectionStatusPanel.languageNotFoundMessage(for: target, preferences: model.preferences))
+            .font(.system(size: 13, weight: .regular))
+            .fixedSize()
+            .padding(.horizontal, 16)
+        }
+        statusCapsule {
+          HStack(spacing: 4) {
+            StatusActionButton(
+              title: model.preferences.localized("Blur All"),
+              usesAdaptiveGlass: model.usesAdaptiveGlass,
+              reduceMotion: model.reduceMotion,
+              action: { model.onBlurAllLanguages() }
+            )
             StatusActionButton(
               title: model.preferences.localized("Try Again"),
               usesAdaptiveGlass: model.usesAdaptiveGlass,

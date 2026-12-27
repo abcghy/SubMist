@@ -1,19 +1,77 @@
-/// Rough script classification for a recognised subtitle line, kept ready for bilingual filtering (#15).
+/// Script classification for a recognised subtitle line, used for bilingual language filtering (#15).
 public enum SubtitleLanguage: String, Codable, Equatable, Hashable, Sendable {
   case chinese = "zh"
+  case english = "en"
   case japanese = "ja"
   case other = "other"
 
-  /// Classifies a recognised text line using the M2 heuristic:
-  /// kana indicates Japanese, dominant Han characters indicate Chinese, otherwise other (e.g. English/Latin).
+  /// Classifies a recognised text line using the M2 script heuristic refined for bilingual masking:
+  /// kana indicates Japanese, substantial Han characters indicate Chinese (even with numbers, punctuation,
+  /// or occasional English proper nouns), dominant Latin letters indicate English, and other scripts fall back to `.other`.
   public static func detect(in text: String) -> SubtitleLanguage {
     let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
     guard !letters.isEmpty else { return .other }
-    let kana = letters.filter { (0x3040...0x30FF).contains($0.value) }.count
-    let han = letters.filter { (0x4E00...0x9FFF).contains($0.value) }.count
-    if kana > 0 && (kana + han) * 2 > letters.count { return .japanese }
-    return han * 3 > letters.count ? .chinese : .other
+    let kana = letters.filter { isKana($0) }.count
+    let han = letters.filter { isHan($0) }.count
+    let latin = letters.filter { isLatin($0) }.count
+
+    if kana > 0 && (kana + han) * 3 >= letters.count { return .japanese }
+    if han > 0 && han * 4 >= letters.count { return .chinese }
+    if latin * 2 > letters.count { return .english }
+    return .other
   }
+
+  private static func isKana(_ scalar: Unicode.Scalar) -> Bool {
+    let v = scalar.value
+    // Excludes U+30FC (prolonged sound mark) and U+30FB so OCR noise on Chinese `一` never triggers Japanese.
+    return (0x3041...0x3096).contains(v)
+      || (0x30A1...0x30FA).contains(v)
+      || (0x31F0...0x31FF).contains(v)
+      || (0xFF66...0xFF9D).contains(v)
+  }
+
+  private static func isHan(_ scalar: Unicode.Scalar) -> Bool {
+    let v = scalar.value
+    return (0x4E00...0x9FFF).contains(v)
+      || (0x3400...0x4DBF).contains(v)
+      || (0xF900...0xFAFF).contains(v)
+  }
+
+  private static func isLatin(_ scalar: Unicode.Scalar) -> Bool {
+    let v = scalar.value
+    return (0x0041...0x005A).contains(v)
+      || (0x0061...0x007A).contains(v)
+      || (0x00C0...0x024F).contains(v)
+      || (0x1E00...0x1EFF).contains(v)
+      || (0xFF21...0xFF3A).contains(v)
+      || (0xFF41...0xFF5A).contains(v)
+  }
+}
+
+/// Which subtitle language(s) OCR detection should cover when bilingual or multilingual subtitles appear.
+public enum SubtitleMaskLanguage: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+  case all = "all"
+  case chinese = "zh"
+  case english = "en"
+  case japanese = "ja"
+
+  /// Whether a detected subtitle line classified as `language` should be masked under this preference.
+  public func matches(_ language: SubtitleLanguage) -> Bool {
+    switch self {
+    case .all: true
+    case .chinese: language == .chinese
+    case .english: language == .english
+    case .japanese: language == .japanese
+    }
+  }
+}
+
+/// Outcome of applying a `SubtitleMaskLanguage` to the horizontal line clusters of a detected subtitle group.
+public enum SubtitleMaskSelection: Equatable, Sendable {
+  /// One or more lines matched the chosen language; `area` is padded without encroaching on preserved lines.
+  case matched(area: RelativeArea, rawBox: RelativeArea, matchedLines: [SubtitleLineCluster])
+  /// Subtitles were detected, but none belonged to the chosen language.
+  case languageNotFound(availableLanguages: [SubtitleLanguage])
 }
 
 /// One text box recognised in a single video frame, in normalised window coordinates (origin at top-left, 0...1).
@@ -55,19 +113,23 @@ public struct SubtitleDetectionOptions: Equatable, Sendable {
   public var minimumFramesForStaticCheck: Int
   /// Fewest sampled frames required before allowing early stop on a high-confidence changing subtitle.
   public var earlyStopFrameCount: Int
+  /// Which language(s) to mask when bilingual subtitles are detected. Defaults to `.all`.
+  public var maskLanguage: SubtitleMaskLanguage
 
   public init(
     aspectRatio: Double = 16.0 / 9.0,
     dropMoving: Bool = true,
     staticPolicy: StaticCandidatePolicy = .confirmInAdjustMode,
     minimumFramesForStaticCheck: Int = 3,
-    earlyStopFrameCount: Int = 3
+    earlyStopFrameCount: Int = 3,
+    maskLanguage: SubtitleMaskLanguage = .all
   ) {
     self.aspectRatio = max(0.25, aspectRatio)
     self.dropMoving = dropMoving
     self.staticPolicy = staticPolicy
     self.minimumFramesForStaticCheck = max(1, minimumFramesForStaticCheck)
     self.earlyStopFrameCount = max(2, earlyStopFrameCount)
+    self.maskLanguage = maskLanguage
   }
 }
 
@@ -92,11 +154,12 @@ public struct SubtitleLineCluster: Equatable, Sendable {
 
 /// Output of `SubtitleDetector.detect(frames:playerSize:options:)`.
 public struct SubtitleDetectionResult: Equatable, Sendable {
-  /// Padded subtitle region in normalised window coordinates (0...1), ready to apply as an `AppBlur` area.
+  /// Padded subtitle region in normalised window coordinates (0...1).
+  /// When `matchedMaskLanguage` is true, covers only the lines matching `maskLanguage` without encroaching on preserved lines.
   public var area: RelativeArea
-  /// Unpadded union of the winning subtitle lines in normalised window coordinates.
+  /// Unpadded union of the masked lines (or all lines when `matchedMaskLanguage` is false) in normalised window coordinates.
   public var rawBox: RelativeArea
-  /// Constituent horizontal lines sorted top to bottom (prepared for #15 bilingual splitting).
+  /// All constituent horizontal lines of the detected subtitle group sorted top to bottom (geometry and language tag only, never text).
   public var lines: [SubtitleLineCluster]
   /// Whether at least one line in the winning group changed its wording across the sampled frames.
   public var hasTextChanged: Bool
@@ -104,6 +167,24 @@ public struct SubtitleDetectionResult: Equatable, Sendable {
   public var needsConfirmation: Bool
   /// Number of distinct frames in which the winning group appeared.
   public var observedFrameCount: Int
+  /// The mask language preference that was applied to produce `area`.
+  public var maskLanguage: SubtitleMaskLanguage
+  /// False when subtitles were detected, but none of the detected lines matched `maskLanguage`.
+  public var matchedMaskLanguage: Bool
+  /// The subset of `lines` matched by `maskLanguage` (empty when `matchedMaskLanguage` is false).
+  public var matchedLines: [SubtitleLineCluster]
+  /// Distinct languages present in `lines`, ordered top to bottom.
+  public var availableLanguages: [SubtitleLanguage]
+
+  /// The padded area to apply when `maskLanguage` matched at least one line, or `nil` when only other languages were present.
+  public var maskedArea: RelativeArea? {
+    matchedMaskLanguage ? area : nil
+  }
+
+  /// Recomputes the masked area for a different `maskLanguage` directly from the geometry-only `lines`.
+  public func selection(for maskLanguage: SubtitleMaskLanguage, playerSize: Size? = nil) -> SubtitleMaskSelection {
+    SubtitleDetector.selectMask(for: maskLanguage, in: lines, playerSize: playerSize)
+  }
 
   public init(
     area: RelativeArea,
@@ -111,7 +192,11 @@ public struct SubtitleDetectionResult: Equatable, Sendable {
     lines: [SubtitleLineCluster],
     hasTextChanged: Bool,
     needsConfirmation: Bool,
-    observedFrameCount: Int
+    observedFrameCount: Int,
+    maskLanguage: SubtitleMaskLanguage = .all,
+    matchedMaskLanguage: Bool = true,
+    matchedLines: [SubtitleLineCluster]? = nil,
+    availableLanguages: [SubtitleLanguage]? = nil
   ) {
     self.area = area
     self.rawBox = rawBox
@@ -119,6 +204,10 @@ public struct SubtitleDetectionResult: Equatable, Sendable {
     self.hasTextChanged = hasTextChanged
     self.needsConfirmation = needsConfirmation
     self.observedFrameCount = observedFrameCount
+    self.maskLanguage = maskLanguage
+    self.matchedMaskLanguage = matchedMaskLanguage
+    self.matchedLines = matchedLines ?? (matchedMaskLanguage ? lines : [])
+    self.availableLanguages = availableLanguages ?? SubtitleDetector.orderedLanguages(in: lines)
   }
 }
 
@@ -245,9 +334,8 @@ public enum SubtitleDetector {
       })
     else { return nil }
 
-    let rawBox = best.dropFirst().reduce(best[0].box) { $0.union($1.box) }
-    let lineHeight = median(best.map(\.height))
-    let area = padded(box: rawBox, lineHeight: lineHeight, playerSize: playerSize)
+    let allRawBox = best.dropFirst().reduce(best[0].box) { $0.union($1.box) }
+    let allLineHeight = median(best.map(\.height))
     let lines = best.map { row in
       SubtitleLineCluster(
         box: row.box,
@@ -260,19 +348,86 @@ public enum SubtitleDetector {
     let hasTextChanged = best.contains { $0.distinctTextCount >= 2 }
     let observedFrameCount = Set(best.flatMap(\.items).map(\.frame)).count
     let needsConfirmation = hasEnoughFramesForStatic && !hasTextChanged && options.staticPolicy == .confirmInAdjustMode
+    let availableLanguages = orderedLanguages(in: lines)
 
-    return SubtitleDetectionResult(
-      area: area,
-      rawBox: rawBox,
-      lines: lines,
-      hasTextChanged: hasTextChanged,
-      needsConfirmation: needsConfirmation,
-      observedFrameCount: observedFrameCount
-    )
+    switch selectMask(for: options.maskLanguage, in: lines, playerSize: playerSize) {
+    case .matched(let area, let rawBox, let matchedLines):
+      return SubtitleDetectionResult(
+        area: area,
+        rawBox: rawBox,
+        lines: lines,
+        hasTextChanged: hasTextChanged,
+        needsConfirmation: needsConfirmation,
+        observedFrameCount: observedFrameCount,
+        maskLanguage: options.maskLanguage,
+        matchedMaskLanguage: true,
+        matchedLines: matchedLines,
+        availableLanguages: availableLanguages
+      )
+    case .languageNotFound:
+      let fallbackArea = padded(box: allRawBox, lineHeight: allLineHeight, playerSize: playerSize)
+      return SubtitleDetectionResult(
+        area: fallbackArea,
+        rawBox: allRawBox,
+        lines: lines,
+        hasTextChanged: hasTextChanged,
+        needsConfirmation: needsConfirmation,
+        observedFrameCount: observedFrameCount,
+        maskLanguage: options.maskLanguage,
+        matchedMaskLanguage: false,
+        matchedLines: [],
+        availableLanguages: availableLanguages
+      )
+    }
+  }
+
+  /// Resolves which area to blur for `maskLanguage` from already-clustered horizontal subtitle lines.
+  /// When masking only one language of a bilingual subtitle, vertical padding is clamped at the midpoint between
+  /// the masked band and any adjacent preserved line so the preserved language stays completely clear.
+  public static func selectMask(
+    for maskLanguage: SubtitleMaskLanguage,
+    in lines: [SubtitleLineCluster],
+    playerSize: Size? = nil
+  ) -> SubtitleMaskSelection {
+    guard !lines.isEmpty else { return .languageNotFound(availableLanguages: []) }
+    let ordered = lines.sorted { $0.box.midY < $1.box.midY }
+    let available = orderedLanguages(in: ordered)
+
+    if maskLanguage == .all {
+      let rawBox = ordered.dropFirst().reduce(ordered[0].box) { $0.union($1.box) }
+      let lineHeight = median(ordered.map(\.lineHeight))
+      let area = padded(box: rawBox, lineHeight: lineHeight, playerSize: playerSize)
+      return .matched(area: area, rawBox: rawBox, matchedLines: ordered)
+    }
+
+    let matched = ordered.filter { maskLanguage.matches($0.dominantLanguage) }
+    guard !matched.isEmpty else {
+      return .languageNotFound(availableLanguages: available)
+    }
+    let preserved = ordered.filter { !maskLanguage.matches($0.dominantLanguage) }
+    let rawBox = matched.dropFirst().reduce(matched[0].box) { $0.union($1.box) }
+    let lineHeight = median(matched.map(\.lineHeight))
+
+    var minYLimit = 0.0
+    var maxYLimit = 1.0
+    if let lowestAbove = preserved.filter({ $0.box.midY < rawBox.midY && $0.box.maxY <= rawBox.maxY }).max(by: {
+      $0.box.maxY < $1.box.maxY
+    }) {
+      minYLimit = min(rawBox.midY, max(0.0, (lowestAbove.box.maxY + rawBox.y) / 2))
+    }
+    if let highestBelow = preserved.filter({ $0.box.midY > rawBox.midY && $0.box.y >= rawBox.y }).min(by: {
+      $0.box.y < $1.box.y
+    }) {
+      maxYLimit = max(rawBox.midY, min(1.0, (rawBox.maxY + highestBelow.box.y) / 2))
+    }
+
+    let area = padded(box: rawBox, lineHeight: lineHeight, playerSize: playerSize, minY: minYLimit, maxY: maxYLimit)
+    return .matched(area: area, rawBox: rawBox, matchedLines: matched)
   }
 
   /// Returns true when the frames gathered so far already show a high-confidence changing subtitle in the lower region,
   /// allowing capture to finish early for snappier responsiveness.
+  /// When a specific `maskLanguage` is requested, keeps sampling if that language has not appeared yet.
   public static func shouldStopEarly(
     frames: [[OCRTextBox]],
     playerSize: Size? = nil,
@@ -281,20 +436,35 @@ public enum SubtitleDetector {
     guard frames.count >= options.earlyStopFrameCount else { return false }
     guard let result = detect(frames: frames, playerSize: playerSize, options: options) else { return false }
     return result.hasTextChanged
+      && result.matchedMaskLanguage
       && result.observedFrameCount >= options.earlyStopFrameCount
       && result.rawBox.midY > 0.55
   }
 
-  /// Pads a detected subtitle box for shorter/longer future lines while staying within the player window (0...1).
+  /// Pads a detected subtitle box for shorter/longer future lines while staying within `[minY, maxY]` and `[0, 1]`.
   /// Mirrors horizontally around the window centre (at least 60% wide, 1.25x furthest edge, capped at 96% wide),
-  /// adds a quarter line height above and below, and respects the blur bar's minimum point size when `playerSize` is known.
-  public static func padded(box: RelativeArea, lineHeight: Double, playerSize: Size? = nil) -> RelativeArea {
+  /// adds a quarter line height above and below, and expands toward the unconstrained side when enforcing the
+  /// blur bar's minimum point height so adjacent preserved bilingual lines are never covered.
+  public static func padded(
+    box: RelativeArea,
+    lineHeight: Double,
+    playerSize: Size? = nil,
+    minY: Double = 0.0,
+    maxY: Double = 1.0
+  ) -> RelativeArea {
+    let safeMinY = max(0.0, min(1.0, minY))
+    let safeMaxY = max(safeMinY, min(1.0, maxY))
     let half = min(0.48, max(0.30, 1.25 * max(0.5 - box.x, box.maxX - 0.5)))
     let extra = 0.25 * lineHeight
     var x0 = 0.5 - half
     var x1 = 0.5 + half
-    var y0 = max(0.0, box.y - extra)
-    var y1 = min(1.0, box.maxY + extra)
+    var y0 = max(safeMinY, box.y - extra)
+    var y1 = min(safeMaxY, box.maxY + extra)
+    if y1 < y0 {
+      let mid = (safeMinY + safeMaxY) / 2
+      y0 = mid
+      y1 = mid
+    }
 
     if let size = playerSize, size.width > 0, size.height > 0 {
       let minRelW = min(1.0, Rect.minimumAreaWidth / size.width)
@@ -305,16 +475,36 @@ public enum SubtitleDetector {
         x1 = x0 + minRelW
       }
       if y1 - y0 < minRelH {
-        let midY = (y0 + y1) / 2
-        y0 = max(0.0, min(1.0 - minRelH, midY - minRelH / 2))
-        y1 = y0 + minRelH
+        let availableH = safeMaxY - safeMinY
+        let targetH = min(minRelH, availableH)
+        let topConstrained = safeMinY > 0.0
+        let bottomConstrained = safeMaxY < 1.0
+        if topConstrained && !bottomConstrained {
+          y1 = min(safeMaxY, y0 + targetH)
+          y0 = max(safeMinY, y1 - targetH)
+        } else if bottomConstrained && !topConstrained {
+          y0 = max(safeMinY, y1 - targetH)
+          y1 = min(safeMaxY, y0 + targetH)
+        } else {
+          let midY = (y0 + y1) / 2
+          y0 = max(safeMinY, min(safeMaxY - targetH, midY - targetH / 2))
+          y1 = min(safeMaxY, y0 + targetH)
+        }
       }
     }
 
-    return RelativeArea(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    return RelativeArea(x: x0, y: y0, width: x1 - x0, height: max(0.001, y1 - y0))
   }
 
   // MARK: - Internals
+
+  static func orderedLanguages(in lines: [SubtitleLineCluster]) -> [SubtitleLanguage] {
+    var result: [SubtitleLanguage] = []
+    for line in lines where !result.contains(line.dominantLanguage) {
+      result.append(line.dominantLanguage)
+    }
+    return result
+  }
 
   private struct Row {
     var items: [(frame: Int, observation: OCRTextBox)]
@@ -338,9 +528,20 @@ public enum SubtitleDetector {
     var dominantLanguage: SubtitleLanguage {
       var counts: [SubtitleLanguage: Int] = [:]
       for item in items { counts[item.observation.language, default: 0] += 1 }
-      return counts.max { a, b in
+      // Ignore neutral/numeric `.other` observations when a concrete script was observed on the same line band.
+      let concrete = counts.filter { $0.key != .other }
+      let pool = concrete.isEmpty ? counts : concrete
+      func tiePriority(_ lang: SubtitleLanguage) -> Int {
+        switch lang {
+        case .japanese: 3
+        case .chinese: 2
+        case .english: 1
+        case .other: 0
+        }
+      }
+      return pool.max { a, b in
         if a.value != b.value { return a.value < b.value }
-        return a.key.rawValue > b.key.rawValue
+        return tiePriority(a.key) < tiePriority(b.key)
       }?.key ?? .other
     }
   }
@@ -352,12 +553,28 @@ public enum SubtitleDetector {
     }
     for item in items.sorted(by: { $0.observation.box.midY < $1.observation.box.midY }) {
       let b = item.observation.box
-      if let i = rows.firstIndex(where: { row in
+      let bestIndex = rows.indices.filter { idx in
+        let row = rows[idx]
         guard row.height > 0, b.height > 0 else { return false }
-        return abs(row.midY - b.midY) < 0.5 * max(row.height, b.height)
-          && (0.60...1.70).contains(b.height / row.height)
-      }) {
-        rows[i].items.append(item)
+        guard
+          abs(row.midY - b.midY) < 0.5 * max(row.height, b.height)
+            && (0.60...1.70).contains(b.height / row.height)
+        else { return false }
+        // Two vertically stacked lines in the same frame must never merge into one row band.
+        let sameFrameItems = row.items.filter { $0.frame == item.frame }
+        if !sameFrameItems.isEmpty {
+          let sharesHorizontalBand = sameFrameItems.contains { existing in
+            let a = existing.observation.box
+            let shared = min(a.maxY, b.maxY) - max(a.y, b.y)
+            return shared > 0.55 * min(a.height, b.height)
+          }
+          if !sharesHorizontalBand { return false }
+        }
+        return true
+      }.min { abs(rows[$0].midY - b.midY) < abs(rows[$1].midY - b.midY) }
+
+      if let bestIndex {
+        rows[bestIndex].items.append(item)
       } else {
         rows.append(Row(items: [item]))
       }

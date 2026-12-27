@@ -876,6 +876,12 @@ setbuf(stdout, nil)
     windows.openSettings(tab: tab)
     spin(0.15)
   }
+  // Switching the subtitle mask language in preferences must persist and never touch screen recording permission.
+  manager.subtitleMaskLanguage = .chinese
+  check(
+    defaults.string(forKey: "subtitleMaskLanguage") == SubtitleMaskLanguage.chinese.rawValue,
+    "subtitleMaskLanguage persists to UserDefaults")
+  manager.subtitleMaskLanguage = .all
   let healthyTabs = windows.settingsWindow?.contentView.flatMap(findTabView)?.tabViewItems.map(\.label) ?? []
   check(
     healthyTabs == [
@@ -1144,6 +1150,77 @@ private func renderSubtitleFrame(
     // AppKit origin is bottom-left; y = 12% from bottom places the subtitle near top-left y ≈ 0.85.
     drawOutlined(subtitle, fontSize: 44, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.14, alpha: 1.0)
   }
+  NSGraphicsContext.restoreGraphicsState()
+  return rep.cgImage!
+}
+
+/// Renders a synthetic 1280×720 video frame with stacked two-line bilingual hard subtitles.
+private func renderBilingualSubtitleFrame(
+  topLine: String, bottomLine: String, danmaku: (text: String, xFraction: Double)? = nil, cornerLogo: String? = "TV-NEWS"
+) -> CGImage {
+  let width = 1280
+  let height = 720
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  let bg = NSGradient(
+    starting: NSColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1), ending: NSColor(red: 0.08, green: 0.10, blue: 0.15, alpha: 1))
+  bg?.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
+
+  func drawOutlined(_ text: String, fontSize: CGFloat, centerX: CGFloat, centerY: CGFloat, alpha: CGFloat = 1.0) {
+    let font = NSFont.boldSystemFont(ofSize: fontSize)
+    let strokeAttrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: NSColor.black.withAlphaComponent(alpha),
+      .strokeColor: NSColor.black.withAlphaComponent(alpha),
+      .strokeWidth: 6.0,
+    ]
+    let fillAttrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: NSColor.white.withAlphaComponent(alpha),
+    ]
+    let size = (text as NSString).size(withAttributes: fillAttrs)
+    let pt = NSPoint(x: centerX - size.width / 2, y: centerY - size.height / 2)
+    (text as NSString).draw(at: pt, withAttributes: strokeAttrs)
+    (text as NSString).draw(at: pt, withAttributes: fillAttrs)
+  }
+
+  if let cornerLogo {
+    drawOutlined(cornerLogo, fontSize: 30, centerX: CGFloat(width) * 0.90, centerY: CGFloat(height) * 0.92, alpha: 0.9)
+  }
+  if let danmaku {
+    drawOutlined(danmaku.text, fontSize: 32, centerX: CGFloat(width) * danmaku.xFraction, centerY: CGFloat(height) * 0.85, alpha: 0.95)
+  }
+  // AppKit origin is bottom-left: 19.5% and 11.5% from bottom map to top-left midY ≈ 0.805 and 0.885.
+  drawOutlined(topLine, fontSize: 38, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.195, alpha: 1.0)
+  drawOutlined(bottomLine, fontSize: 38, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.115, alpha: 1.0)
+  NSGraphicsContext.restoreGraphicsState()
+  return rep.cgImage!
+}
+
+/// Composites an opaque mask over `area` (normalised top-left coordinates) on `image` so real Vision OCR can verify
+/// that the masked language is completely obscured while the preserved language remains readable.
+private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage {
+  let width = image.width
+  let height = image.height
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  let ctx = NSGraphicsContext.current!.cgContext
+  ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+  // Convert normalised top-left `area` to AppKit/CG bottom-left pixel coordinates.
+  let maskRect = CGRect(
+    x: area.x * Double(width),
+    y: (1.0 - area.y - area.height) * Double(height),
+    width: area.width * Double(width),
+    height: area.height * Double(height)
+  )
+  ctx.setFillColor(NSColor.black.cgColor)
+  ctx.fill(maskRect)
   NSGraphicsContext.restoreGraphicsState()
   return rep.cgImage!
 }
@@ -1451,5 +1528,130 @@ private func renderSubtitleFrame(
       "tracked=\(String(describing: manager.blurs.first?.lastPlayerID)), win2=\(win2.id)")
     spin(0.2)
   }
+
+  // 8. Real Vision OCR bilingual subtitle end-to-end checks for BOTH top/bottom orders:
+  //    (a) Top English / Bottom Chinese ("上英下中")
+  //    (b) Top Chinese / Bottom English ("上中下英")
+  //    Verifies masking Chinese hides Chinese while keeping English readable, and masking English hides English
+  //    while keeping Chinese readable, plus instant switching from geometry-only cache and language-not-found recovery.
+  for b in manager.blurs { manager.remove(b) }
+  stand.send("restore")
+  stand.send("front")
+  _ = wait(3.0) {
+    guard let front = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen()) else { return false }
+    return front.id == playerWin.id && near(front.frame, playerWin.frame)
+  }
+  spin(0.2)
+
+  let bilingualPairs: [(en: String, zh: String)] = [
+    ("Good morning everyone", "大家早上好"),
+    ("Today we visit Tokyo", "今天我们去东京玩"),
+    ("Let us grab some coffee", "我们先去买杯咖啡"),
+    ("The weather looks great", "今天天气真不错"),
+    ("See you at the station", "我们在车站见"),
+  ]
+
+  func subtitleLanguagesVisibleInMaskedFrame(_ frame: CGImage, area: RelativeArea) -> [SubtitleLanguage] {
+    let masked = maskSubtitleFrame(frame, area: area)
+    let boxes = SubtitleOCR.recognize(masked)
+    let ratio = Double(masked.width) / Double(masked.height)
+    let joined = SubtitleDetector.joined(boxes, aspectRatio: ratio).filter { SubtitleDetector.isPlausible($0) && $0.box.y > 0.65 }
+    return joined.map(\.language)
+  }
+
+  func verifyBilingualOrder(label: String, chineseOnTop: Bool) {
+    let frames: [CGImage] = bilingualPairs.enumerated().map { idx, pair in
+      let top = chineseOnTop ? pair.zh : pair.en
+      let bottom = chineseOnTop ? pair.en : pair.zh
+      return renderBilingualSubtitleFrame(
+        topLine: top, bottomLine: bottom, danmaku: ("SCROLLING DANMAKU", 0.72 - Double(idx) * 0.14))
+    }
+    for b in manager.blurs { manager.remove(b) }
+    spin(0.15)
+    resetFrames(frames)
+    manager.subtitleMaskLanguage = .chinese
+    manager.detectSubtitles()
+    check(
+      wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.blurs.count == 1 } != nil,
+      "bilingual (\(label)): real Vision OCR creates blur for Chinese Only", ocrSummary())
+    guard let bilingualBlur = manager.blurs.first else { return }
+    let cnArea = bilingualBlur.area
+    let visibleWhenCNMasked = subtitleLanguagesVisibleInMaskedFrame(frames[1], area: cnArea)
+    check(
+      !visibleWhenCNMasked.contains(.chinese) && visibleWhenCNMasked.contains(.english),
+      "bilingual (\(label)): Chinese Only covers Chinese and keeps English clearly readable",
+      "area=\(cnArea), visible=\(visibleWhenCNMasked)")
+
+    // Switching language to English Only immediately re-masks from the geometry-only cache with zero extra OCR calls.
+    let callsBeforeSwitch = ocrState.withLock { $0.calls }
+    manager.subtitleMaskLanguage = .english
+    check(
+      wait(1.5) { bilingualBlur.area != cnArea } != nil,
+      "bilingual (\(label)): switching to English Only moves blur without rescanning",
+      "cnArea=\(cnArea), enArea=\(bilingualBlur.area)")
+    let callsAfterSwitch = ocrState.withLock { $0.calls }
+    check(callsAfterSwitch == callsBeforeSwitch, "bilingual (\(label)): instant language switch runs zero extra OCR captures")
+    let enArea = bilingualBlur.area
+    if chineseOnTop {
+      check(cnArea.y < enArea.y, "bilingual (\(label)): Chinese area sits above English area", "cn=\(cnArea.y), en=\(enArea.y)")
+    } else {
+      check(enArea.y < cnArea.y, "bilingual (\(label)): English area sits above Chinese area", "en=\(enArea.y), cn=\(cnArea.y)")
+    }
+    let visibleWhenENMasked = subtitleLanguagesVisibleInMaskedFrame(frames[1], area: enArea)
+    check(
+      !visibleWhenENMasked.contains(.english) && visibleWhenENMasked.contains(.chinese),
+      "bilingual (\(label)): English Only covers English and keeps Chinese clearly readable",
+      "area=\(enArea), visible=\(visibleWhenENMasked)")
+  }
+
+  verifyBilingualOrder(label: "EN top / ZH bottom", chineseOnTop: false)
+  verifyBilingualOrder(label: "ZH top / EN bottom", chineseOnTop: true)
+
+  // 9. Missing target language shows friendly prompt without covering the wrong language, and "Blur All" recovers instantly.
+  if let activeBlur = manager.blurs.first {
+    let previousArea = activeBlur.area
+    manager.subtitleMaskLanguage = .japanese
+    spin(0.25)
+    check(
+      manager.statusPanel.currentState == .languageNotFound(.japanese) && activeBlur.area == previousArea,
+      "switching to an absent language reports languageNotFound without moving blur onto wrong language")
+    check(
+      press(preferences.localized("Blur All"), in: manager.statusPanel.panel),
+      "\"Blur All\" button is accessible in languageNotFound status pill")
+    check(
+      wait(1.5) { manager.subtitleMaskLanguage == .all && activeBlur.area != previousArea } != nil,
+      "\"Blur All\" switches mask language to All Languages and covers both bilingual lines",
+      "lang=\(manager.subtitleMaskLanguage), area=\(activeBlur.area)")
+    let cnTopFrame = renderBilingualSubtitleFrame(topLine: "今天我们去东京玩", bottomLine: "Today we visit Tokyo")
+    let visibleWhenAllMasked = subtitleLanguagesVisibleInMaskedFrame(cnTopFrame, area: activeBlur.area)
+    check(
+      !visibleWhenAllMasked.contains(.chinese) && !visibleWhenAllMasked.contains(.english),
+      "All Languages covers both Chinese and English lines", "visible=\(visibleWhenAllMasked)")
+  }
+
+  // Fresh scan on English-only frames with Chinese Only selected must NOT create a wrong blur, and "Blur All" creates it from cache.
+  for b in manager.blurs { manager.remove(b) }
+  spin(0.15)
+  let englishOnlyFrames: [CGImage] = [
+    renderSubtitleFrame(subtitle: "Good morning everyone"),
+    renderSubtitleFrame(subtitle: "Today we visit Tokyo"),
+    renderSubtitleFrame(subtitle: "Let us grab some coffee"),
+    renderSubtitleFrame(subtitle: "The weather looks great"),
+    renderSubtitleFrame(subtitle: "See you at the station"),
+  ]
+  resetFrames(englishOnlyFrames)
+  manager.subtitleMaskLanguage = .chinese
+  manager.detectSubtitles()
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.statusPanel.currentState == .languageNotFound(.chinese) } != nil,
+    "English-only frames with Chinese Only selected show languageNotFound prompt", ocrSummary())
+  check(manager.blurs.isEmpty, "absent target language does not silently cover the wrong language")
+  let callsBeforeBlurAll = ocrState.withLock { $0.calls }
+  check(
+    press(preferences.localized("Blur All"), in: manager.statusPanel.panel)
+      && wait(1.5) { manager.subtitleMaskLanguage == .all && manager.blurs.count == 1 } != nil,
+    "\"Blur All\" from fresh languageNotFound creates blur immediately from cached lines")
+  check(ocrState.withLock { $0.calls } == callsBeforeBlurAll, "\"Blur All\" recovery requires zero extra OCR calls")
+  manager.subtitleMaskLanguage = .all
 }
 MainActor.assumeIsolated { runChecks() }
