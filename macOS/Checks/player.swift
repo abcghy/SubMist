@@ -36,6 +36,8 @@ import AppKit
     case "main": window.setFrameOrigin(NSPoint(x: 200, y: 200))
     case "minimise": window.miniaturize(nil)
     case "restore": window.deminiaturize(nil)
+    case "toolbar":
+      window.toolbar = NSToolbar(identifier: "Browser")
     case "fullscreen":
       obey("front")
       window.toggleFullScreen(nil)

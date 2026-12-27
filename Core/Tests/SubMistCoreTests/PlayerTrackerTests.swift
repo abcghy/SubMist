@@ -194,3 +194,33 @@ private func safariInFullScreen() -> PlayerTracker {
   #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [small, window(1)]) == nil)
   #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [window(3, owner: 8), window(1), small])?.id == 1)
 }
+
+@Test func browserSkipsOnlyAnAlignedToolbarImmediatelyAboveThePlayer() {
+  let player = window(1, Rect(x: 0, y: 32, width: 1920, height: 1048))
+  let toolbar = window(2, Rect(x: 0, y: 0, width: 1920, height: 48))
+  let popup = window(3, Rect(x: 10, y: 0, width: 1920, height: 48))
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [toolbar, player])?.id == 1)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [popup, player]) == nil)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [toolbar, popup, player]) == nil)
+}
+
+@Test func websiteCanMoveOnlyAfterTrackedWindowLeavesScreen() {
+  let page = WebsiteRead.page(WebsiteDomain("example.com"))
+  #expect(page.canRestore(requested: 2, owner: 7, tracked: 1, onScreen: [window(2)]))
+  #expect(!WebsiteRead.failed.canRestore(requested: 2, owner: 7, tracked: 1, onScreen: [window(2)]))
+}
+
+@Test func websiteReadBelongsToTrackedWindow() {
+  let page = WebsiteRead.page(WebsiteDomain("example.com"))
+  #expect(page.canRestore(requested: 1, owner: 7, tracked: 1, onScreen: [window(1)]))
+  #expect(!page.canRestore(requested: 1, owner: 7, tracked: 2, onScreen: [window(2), window(1)]))
+  #expect(!page.canRestore(requested: 2, owner: 7, tracked: 1, onScreen: [window(2), window(1)]))
+  #expect(!page.canRestore(requested: nil, owner: 7, tracked: nil, onScreen: []))
+  #expect(page.canRestore(requested: 1, owner: 7, tracked: nil, onScreen: [window(1)]))
+}
+
+@Test func failedReadPreservesLiveBlurButNonWebPageRestoresFallback() {
+  #expect(!WebsiteRead.failed.canRestore(requested: 1, owner: 7, tracked: 1, onScreen: [window(1)]))
+  #expect(WebsiteRead.failed.canRestore(requested: 1, owner: 7, tracked: nil, onScreen: [window(1)]))
+  #expect(WebsiteRead.page(nil).canRestore(requested: 1, owner: 7, tracked: 1, onScreen: [window(1)]))
+}

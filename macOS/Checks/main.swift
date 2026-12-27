@@ -273,6 +273,46 @@ setbuf(stdout, nil)
     "front site cannot replace a manual selection in a background window")
   stand.send("front")
   check(wait(3) { manager.blurs.first?.domain == site.domain } != nil, "returning to tracked window resumes site matching")
+  stand.send("toolbar")
+  stand.send("fullscreen")
+  spin(3)
+  if let full = stand.window?.frame, full.width > frame.width {
+    let redraw = Rect(x: full.x + 120, y: full.y + 240, width: 480, height: 55)
+    manager.add(redraw)
+    let expected = RelativeArea(redraw, in: full)
+    check(
+      manager.blurs.first?.domain == site.domain && manager.profiles[id] == fallback,
+      "full-screen toolbar allows saving the site without overwriting app settings")
+    stand.send("fullscreen")
+    spin(3)
+    check(
+      poll() && manager.blurs.first?.area == expected && manager.blurs.first?.panel.isVisible == true,
+      "site redraw survives leaving native full screen")
+  } else {
+    check(false, "profile player entered full screen")
+    stand.send("fullscreen")
+    spin(3)
+  }
+
+  let originalID = video.lastPlayerID
+  func siblingHasBlur(_ domain: WebsiteDomain?) -> Bool {
+    guard let live = manager.blurs.first, let sibling = stand.window else { return false }
+    return sibling.id != originalID && live.lastPlayerID == sibling.id && live.domain == domain && live.panel.isVisible
+  }
+  let second = WebsiteDomain("second.example.com")
+  state.withLock { $0.site = second }
+  stand.send("minimise")
+  stand.send("sibling")
+  check(wait(4) { siblingHasBlur(second) } != nil, "minimising video restores the sibling's site")
+  stand.send("restore")
+  stand.send("front")
+  check(wait(3) { stand.window?.id == originalID } != nil, "original window restored")
+  spin(0.5)
+  manager.add(box)
+  check(manager.blurs.first?.lastPlayerID == originalID && manager.blurs.first?.domain == second, "redraw on original window")
+  stand.send("close")
+  stand.send("sibling")
+  check(wait(4) { siblingHasBlur(second) } != nil, "closing video reattaches even the same site to the sibling")
   state.withLock { $0.allowed = false }
   check(
     wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,

@@ -398,10 +398,11 @@ final class BlurManager {
         guard !Task.isCancelled, app.isActive, !app.isTerminated else { return }
         if self?.permissions[pid] != allowed { self?.permissions[pid] = allowed }
         guard hasSites, let store = self?.profiles else { return }
-        let front = PlayerTracker.frontBrowserPlayer(owner: Int(pid), in: WindowList.onScreen())?.id
         let tracked = self?.blurs.first { $0.owner == Int(pid) }?.lastPlayerID
-        if !allowed || result.canRestore(requested: requested, front: front, tracked: tracked) {
-          if self?.restore(app, profile: store.match(id, domain: result.domain)) == true { self?.refresh() }
+        if !allowed || result.canRestore(requested: requested, owner: Int(pid), tracked: tracked, onScreen: WindowList.onScreen()) {
+          let profile = store.match(id, domain: result.domain)
+          let reattach = profile?.domain != nil && tracked != requested
+          if self?.restore(app, profile: profile, reattach: reattach) == true { self?.refresh() }
         }
         guard allowed else { return }
         try? await Task.sleep(for: .seconds(2))
@@ -410,10 +411,10 @@ final class BlurManager {
   }
 
   @discardableResult
-  private func restore(_ app: NSRunningApplication, profile: SavedAppProfile?) -> Bool {
+  private func restore(_ app: NSRunningApplication, profile: SavedAppProfile?, reattach: Bool = false) -> Bool {
     var changed = false
     if let live = blurs.first(where: { $0.bundleIdentifier == app.bundleIdentifier && $0.isRunning }) {
-      guard live.profileID != profile?.id else { return false }
+      guard reattach || live.profileID != profile?.id else { return false }
       detach(live)
       changed = true
     }
