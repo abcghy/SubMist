@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreML
 import Foundation
 import ScreenCaptureKit
 import SubMistCore
@@ -15,7 +14,6 @@ struct SubtitleOCR: Sendable {
     var boxCount: Int
     var plausibleCount: Int
     var errorDescription: String?
-    var usedCPUFallback: Bool
   }
 
   /// Captures a single frame of `windowID` (excluding SubMist's own overlay panels), or returns nil if unavailable.
@@ -45,19 +43,25 @@ struct SubtitleOCR: Sendable {
 
   /// Samples multiple frames of the player window returned by `windowProvider` and locates its subtitle region.
   /// `windowProvider` is called before each frame so resizing or window replacement mid-scan stays accurate.
+  /// Subtracts each frame's capture and OCR duration from `frameInterval` so slower Macs do not add needless sleep.
   func detect(
     windowProvider: @MainActor @escaping () -> WindowSnapshot?
   ) async -> SubtitleDetectionResult? {
     var sampledFrames: [[OCRTextBox]] = []
     var lastSize: Size?
+    let intervalNs = UInt64((frameInterval * 1_000_000_000).rounded())
+    var nextCaptureTime: UInt64 = 0
 
     for index in 0..<frameCount {
       if Task.isCancelled { return nil }
-      if index > 0 && frameInterval > 0 {
-        let nanoseconds = UInt64((frameInterval * 1_000_000_000).rounded())
-        try? await Task.sleep(nanoseconds: nanoseconds)
-        if Task.isCancelled { return nil }
+      if index > 0 && intervalNs > 0 {
+        let now = DispatchTime.now().uptimeNanoseconds
+        if nextCaptureTime > now {
+          try? await Task.sleep(nanoseconds: nextCaptureTime - now)
+          if Task.isCancelled { return nil }
+        }
       }
+      nextCaptureTime = DispatchTime.now().uptimeNanoseconds &+ intervalNs
 
       guard let snapshot = await windowProvider() else { return nil }
       let playerSize = Size(width: snapshot.frame.width, height: snapshot.frame.height)
@@ -124,55 +128,26 @@ struct SubtitleOCR: Sendable {
   }
 
   /// Runs Vision text recognition and returns privacy-safe timing/count diagnostics alongside the observations.
-  /// If the default GPU/ANE execution fails (for example on virtual GPUs without Metal support), retries once on CPU.
   static func recognizeWithDiagnostics(_ image: CGImage) -> (boxes: [OCRTextBox], diagnostics: RecognitionDiagnostics) {
     let start = DispatchTime.now().uptimeNanoseconds
-
-    func makeRequest(cpuOnly: Bool) -> VNRecognizeTextRequest {
-      let request = VNRecognizeTextRequest()
-      request.recognitionLevel = .accurate
-      request.automaticallyDetectsLanguage = true
-      request.usesLanguageCorrection = false
-      if cpuOnly,
-        let cpu = MLComputeDevice.allComputeDevices.first(where: {
-          if case .cpu = $0 { return true }
-          return false
-        })
-      {
-        request.setComputeDevice(cpu, for: .main)
-      }
-      return request
-    }
-
-    var usedCPUFallback = false
-    var errorDesc: String?
-    var completedRequest = makeRequest(cpuOnly: false)
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.automaticallyDetectsLanguage = true
+    request.usesLanguageCorrection = false
 
     do {
-      try VNImageRequestHandler(cgImage: image, options: [:]).perform([completedRequest])
+      try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     } catch {
       let nsError = error as NSError
-      errorDesc = "\(nsError.domain)(\(nsError.code))"
-      // Retry once explicitly on CPU in case Metal/GPU execution is unavailable (e.g. virtualised Intel machines).
-      let cpuRequest = makeRequest(cpuOnly: true)
-      do {
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([cpuRequest])
-        completedRequest = cpuRequest
-        usedCPUFallback = true
-        errorDesc = nil
-      } catch {
-        let retryErr = error as NSError
-        errorDesc = "\(nsError.domain)(\(nsError.code))/cpu:\(retryErr.domain)(\(retryErr.code))"
-        let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
-        return (
-          [],
-          RecognitionDiagnostics(
-            milliseconds: ms, boxCount: 0, plausibleCount: 0, errorDescription: errorDesc, usedCPUFallback: true)
-        )
-      }
+      let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+      return (
+        [],
+        RecognitionDiagnostics(
+          milliseconds: ms, boxCount: 0, plausibleCount: 0, errorDescription: "\(nsError.domain)(\(nsError.code))")
+      )
     }
 
-    let boxes: [OCRTextBox] = (completedRequest.results ?? []).compactMap { observation in
+    let boxes: [OCRTextBox] = (request.results ?? []).compactMap { observation in
       guard let candidate = observation.topCandidates(1).first else { return nil }
       let rect = observation.boundingBox
       let box = SubtitleDetector.areaFromVisionBoundingBox(
@@ -184,9 +159,7 @@ struct SubtitleOCR: Sendable {
     let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
     return (
       boxes,
-      RecognitionDiagnostics(
-        milliseconds: ms, boxCount: boxes.count, plausibleCount: plausible, errorDescription: errorDesc,
-        usedCPUFallback: usedCPUFallback)
+      RecognitionDiagnostics(milliseconds: ms, boxCount: boxes.count, plausibleCount: plausible, errorDescription: nil)
     )
   }
 }

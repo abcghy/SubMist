@@ -1163,7 +1163,7 @@ private func renderSubtitleFrame(
   let capture = FakeCapture()
   let ocrState = OSAllocatedUnfairLock(
     initialState: (
-      frames: [CGImage](), index: 0, calls: 0, capturedWindowIDs: [Int](),
+      frames: [CGImage](), stubBoxes: [[OCRTextBox]]?.none, index: 0, calls: 0, capturedWindowIDs: [Int](),
       diags: [SubtitleOCR.RecognitionDiagnostics]()
     ))
   let ocr = SubtitleOCR(
@@ -1180,6 +1180,13 @@ private func renderSubtitleFrame(
       }
     },
     recognizeFrame: { image in
+      if let stub = ocrState.withLock({ state -> [OCRTextBox]? in
+        guard let list = state.stubBoxes, !list.isEmpty else { return nil }
+        let idx = min(max(0, state.index - 1), list.count - 1)
+        return list[idx]
+      }) {
+        return stub
+      }
       let (boxes, diag) = SubtitleOCR.recognizeWithDiagnostics(image)
       let frameNum = ocrState.withLock { state -> Int in
         state.diags.append(diag)
@@ -1187,9 +1194,8 @@ private func renderSubtitleFrame(
       }
       print(
         String(
-          format: "       ocr frame %d: %.0f ms, boxes=%d, plausible=%d, cpuFallback=%@, err=%@",
-          frameNum, diag.milliseconds, diag.boxCount, diag.plausibleCount,
-          diag.usedCPUFallback ? "true" : "false", diag.errorDescription ?? "none"))
+          format: "       ocr frame %d: %.0f ms, boxes=%d, plausible=%d, err=%@",
+          frameNum, diag.milliseconds, diag.boxCount, diag.plausibleCount, diag.errorDescription ?? "none"))
       return boxes
     }
   )
@@ -1200,8 +1206,8 @@ private func renderSubtitleFrame(
     manager.unregisterHotKeys()
   }
 
-  func resetFrames(_ frames: [CGImage]) {
-    ocrState.withLock { $0 = (frames, 0, 0, [], []) }
+  func resetFrames(_ frames: [CGImage], stubBoxes: [[OCRTextBox]]? = nil) {
+    ocrState.withLock { $0 = (frames, stubBoxes, 0, 0, [], []) }
   }
 
   func ocrSummary() -> String {
@@ -1358,9 +1364,11 @@ private func renderSubtitleFrame(
   check(manager.picker.panels.isEmpty, "manual picker opened from not-found prompt cancels cleanly")
 
   // 6. Without an existing blur, a status pill over the player hides when another app covers the player.
+  //    Uses stubbed empty observations since real Vision OCR was already exercised in steps 2–5.
   for b in manager.blurs { manager.remove(b) }
   spin(0.2)
-  resetFrames(emptyFrames)
+  let placeholderFrames = Array(repeating: staticFrame, count: 5)
+  resetFrames(placeholderFrames, stubBoxes: Array(repeating: [], count: 5))
   stand.send("front")
   spin(0.2)
   manager.detectSubtitles()
@@ -1378,7 +1386,15 @@ private func renderSubtitleFrame(
 
   // 7. Two windows of the same app: when an existing blur tracks window 1 and window 2 is in front,
   //    detectSubtitles() scans window 2 and replaces the blur on window 2 (behind, minimised, and closed).
+  //    Uses stubbed OCR boxes to keep cloud Intel check time well under the job timeout while testing target selection.
   let owner = Int(stand.process.processIdentifier)
+  let stubSubtitleFrames: [[OCRTextBox]] = [
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line one")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line two")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line three")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line four")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line five")],
+  ]
   func blurCoversWindow(_ windowID: Int) -> Bool {
     guard let active = manager.blurs.first, active.lastPlayerID == windowID, active.panel.isVisible else { return false }
     let list = WindowList.onScreen()
@@ -1392,10 +1408,12 @@ private func renderSubtitleFrame(
     for b in manager.blurs { manager.remove(b) }
     if scenario == "closed" { stand.send("restore") }
     stand.send("front")
-    check(
-      wait(2.0) { PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen())?.id == playerWin.id } != nil,
-      "two-window setup brings window 1 to front (\(scenario))")
-    spin(0.2)
+    // Restoring from minimise animates the window from a smaller intermediate frame; wait until it reaches its full frame.
+    let win1Ready = wait(3.0) {
+      guard let front = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen()) else { return false }
+      return front.id == playerWin.id && near(front.frame, playerWin.frame)
+    }
+    check(win1Ready != nil, "two-window setup brings window 1 to front (\(scenario))")
     manager.add(Rect(x: playerWin.frame.x + 100, y: playerWin.frame.y + 280, width: 500, height: 60))
     spin(0.2)
     check(manager.blurs.first?.lastPlayerID == playerWin.id, "initial blur tracks window 1 (\(scenario))")
@@ -1419,7 +1437,7 @@ private func renderSubtitleFrame(
       continue
     }
     spin(0.2)
-    resetFrames(dynamicFrames)
+    resetFrames(placeholderFrames, stubBoxes: stubSubtitleFrames)
     manager.detectSubtitles()
     let done = wait(ocrWaitLimit) { !manager.isDetectingSubtitles }
     let capturedIDs = ocrState.withLock { $0.capturedWindowIDs }
