@@ -115,3 +115,70 @@ private func safariInFullScreen() -> PlayerTracker {
   var t = PlayerTracker(player: window(1), existing: [1, 2], screens: [screen], safariOffScreen: [window(2)])
   #expect(locate(&t, [window(9, screen)], existing: [1, 2, 9]) == 9)
 }
+
+@Test func nativeSafariFullScreenDoesNotBlockWebFullScreen() {
+  for leaveNativeFirst in [false, true] {
+    var t = safariInFullScreen()
+    let all: Set<Int> = [1, 2, 9]
+    #expect(locate(&t, [window(9, screen)], existing: all) == 9)
+    if leaveNativeFirst {
+      #expect(locate(&t, [window(9), window(1)], existing: all) == 9)
+    }
+    #expect(locate(&t, [window(10, screen)], existing: all.union([10])) == 10)
+    #expect(t.player == 9)
+  }
+}
+
+@Test func closingNativeSafariFullScreenDoesNotAdoptDesktopWindow() {
+  var t = safariInFullScreen()
+  let sliding = window(1, Rect(x: -492, y: 100, width: 960, height: 540))
+  #expect(locate(&t, [window(9, screen), sliding], existing: [1, 2, 9]) == 9)
+  #expect(locate(&t, [window(1)], existing: [1, 2]) == nil)
+  #expect(t.player == 9)
+}
+
+@Test func nativeSafariToolbarOrWindowedFrameRulesOutDesktopCandidate() {
+  let toolbar = window(8, Rect(x: 0, y: 0, width: 1920, height: 90))
+  for visible in [[toolbar, window(9, screen)], [window(9)]] {
+    var t = safariInFullScreen()
+    let all: Set<Int> = [1, 2, 8, 9]
+    #expect(locate(&t, visible, existing: all) == 9)
+    #expect(locate(&t, [window(9, screen), window(1)], existing: all) == 9)
+    #expect(locate(&t, [window(1)], existing: all) == nil)
+    #expect(t.player == 9)
+  }
+}
+
+@Test func safariRestoresOnItsOwnDisplayUsingTheLiveFrame() {
+  let second = Rect(x: 1920, y: 0, width: 1920, height: 1080)
+  let other = window(2, Rect(x: 2000, y: 100, width: 960, height: 540))
+  let sliding = window(1, Rect(x: -400, y: 100, width: 960, height: 540))
+  let live = window(1, Rect(x: 98, y: 100, width: 960, height: 540))
+  let all: Set<Int> = [1, 2, 9]
+  var t = PlayerTracker(player: window(9, screen), existing: all, screens: [screen, second], safariOffScreen: [window(1)])
+  func sample(_ windows: [WindowSnapshot]) -> WindowSnapshot? {
+    t.locate(onScreen: windows, screens: [screen, second], existing: { all })
+  }
+  #expect(sample([window(9, screen), other, sliding])?.id == 9)
+  #expect(sample([other]) == nil)
+  #expect(sample([other, live]) == live)
+  #expect(t.player == 1)
+}
+
+@Test func safariOffScreenOrderDoesNotDetermineWhichWindowSlidesBack() {
+  let all: Set<Int> = [1, 2, 9]
+  var t = PlayerTracker(player: window(9, screen), existing: all, screens: [screen], safariOffScreen: [window(2), window(1)])
+  let sliding = window(1, Rect(x: -400, y: 100, width: 960, height: 540))
+  #expect(locate(&t, [window(9, screen), sliding, window(2)], existing: all) == 9)
+  #expect(locate(&t, [window(9, screen), window(1), window(2)], existing: all) == 9)
+  #expect(locate(&t, [window(1), window(2)], existing: all) == 1)
+}
+
+@Test func safariReturnExpiresAfterTheTransition() {
+  let all: Set<Int> = [1, 9]
+  var t = PlayerTracker(player: window(9, screen), existing: all, screens: [screen], safariOffScreen: [window(1)])
+  #expect(locate(&t, [window(9, screen), window(1)], existing: all) == 9)
+  #expect(locate(&t, [], existing: all) == nil)
+  #expect(locate(&t, [], existing: all) == nil)
+  #expect(locate(&t, [window(1)], existing: all) == nil)
+}
