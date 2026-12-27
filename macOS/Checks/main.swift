@@ -84,6 +84,60 @@ setbuf(stdout, nil)
   spin(0.3)
   return true
 }
+@MainActor func findTabView(in view: NSView) -> NSTabView? {
+  if let tabView = view as? NSTabView { return tabView }
+  for subview in view.subviews {
+    if let found = findTabView(in: subview) { return found }
+  }
+  return nil
+}
+@MainActor func containsStaticText(_ expected: String, in window: NSWindow?) -> Bool {
+  func find(_ element: AnyObject) -> Bool {
+    if element.accessibilityRole?() == .staticText {
+      let value: String? = element.accessibilityValue?()
+      if value == expected || element.accessibilityLabel?() == expected { return true }
+    }
+    return (element.accessibilityChildren?() ?? []).contains { find($0 as AnyObject) }
+  }
+  guard let content = window?.contentView else { return false }
+  return find(content)
+}
+@MainActor func checkCorruptProfileSettings(
+  defaults: UserDefaults, preferences: AppPreferences, screenCapture: ScreenCapturePermission
+) {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let corruptURL = directory.appending(path: "profiles.json")
+  try? Data("{not valid json".utf8).write(to: corruptURL)
+
+  let manager = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: ProfileFile(url: corruptURL))
+  defer { manager.unregisterHotKeys() }
+  check(manager.profileFileError, "corrupt profiles.json sets profileFileError")
+
+  let windows = AppWindows(manager: manager, preferences: preferences)
+  windows.openSettings(tab: .apps)
+  defer { windows.settingsWindow?.close() }
+  spin(0.4)
+
+  let expectedTabs = [
+    preferences.localized("General"),
+    preferences.localized("Style"),
+    preferences.localized("Shortcuts"),
+    preferences.localized("Apps"),
+  ]
+  let tabLabels = windows.settingsWindow?.contentView.flatMap(findTabView)?.tabViewItems.map(\.label) ?? []
+  check(
+    tabLabels == expectedTabs,
+    "settings window keeps 4 unique tabs when profiles.json is unreadable",
+    "tabs: \(tabLabels)")
+  let errorText = preferences.localized("App settings could not be saved. Changes are temporary.")
+  let appsContent = preferences.localized("Remember blur by website")
+  check(
+    containsStaticText(errorText, in: windows.settingsWindow)
+      && containsStaticText(appsContent, in: windows.settingsWindow),
+    "corrupt profile error and apps controls appear together in the Apps tab")
+}
 @MainActor func near(_ a: Rect, _ b: Rect) -> Bool {
   abs(a.x - b.x) < 1.5 && abs(a.y - b.y) < 1.5 && abs(a.width - b.width) < 1.5 && abs(a.height - b.height) < 1.5
 }
@@ -822,6 +876,18 @@ setbuf(stdout, nil)
     windows.openSettings(tab: tab)
     spin(0.15)
   }
+  let healthyTabs = windows.settingsWindow?.contentView.flatMap(findTabView)?.tabViewItems.map(\.label) ?? []
+  check(
+    healthyTabs == [
+      preferences.localized("General"),
+      preferences.localized("Style"),
+      preferences.localized("Shortcuts"),
+      preferences.localized("Apps"),
+    ]
+      && !containsStaticText(
+        preferences.localized("App settings could not be saved. Changes are temporary."), in: windows.settingsWindow),
+    "settings window has 4 unique tabs without profile error by default",
+    "tabs: \(healthyTabs)")
   for window in NSApp.windows where window.isVisible && window.styleMask.contains(.titled) { window.close() }
   check(
     capture.looked == 0 && capture.asked == 0 && capture.opened == 0,
@@ -1025,6 +1091,7 @@ setbuf(stdout, nil)
   manager.unregisterHotKeys()
   let capturesSoFar = [capture.looked, capture.asked, capture.opened]
   checkProfiles(defaults: defaults, screenCapture: makePermission())
+  checkCorruptProfileSettings(defaults: defaults, preferences: preferences, screenCapture: makePermission())
   check([capture.looked, capture.asked, capture.opened] == capturesSoFar, "remembering blurs per app never touches screen recording")
 
   checkSubtitleOCR(defaults: defaults, preferences: preferences)
