@@ -1,0 +1,21 @@
+#!/bin/sh
+# Builds the app's own sources together with the checks and runs them. Windows will flash on screen for about 40 seconds.
+# Usage: macOS/Checks/run.sh [film-frame.png]
+set -e
+cd "$(dirname "$0")/../.."
+out=macOS/build/checks
+mkdir -p "$out"
+target="$(uname -m)-apple-macosx14.0"
+swiftc -target "$target" -swift-version 6 -emit-module -emit-library -static -module-name SubMistCore -emit-module-path "$out/SubMistCore.swiftmodule" -o "$out/libSubMistCore.a" Core/Sources/SubMistCore/*.swift
+# Xcode builds the app itself in strict Swift 6 mode; the checks do not need it.
+build() { swiftc -target "$target" -swift-version 5 -O -I "$out" -L "$out" -lSubMistCore "$@"; }
+app=$(ls macOS/SubMist/*.swift | grep -v SubMistApp.swift)
+# swiftc only allows top-level code in a file called main.swift.
+mkdir -p "$out/legibility-src" && cp macOS/Checks/legibility.swift "$out/legibility-src/main.swift"
+swiftc -target "$target" -swift-version 5 macOS/Checks/player.swift -o "$out/player" & a=$!
+build $app "$out/legibility-src/main.swift" -o "$out/legibility" & b=$!
+build $app macOS/Checks/main.swift -o "$out/checks" & c=$!
+wait $a; wait $b; wait $c
+"$out/legibility" "$out/legibility.png" "$@"
+echo "look at $out/legibility.png as well"
+"$out/checks"
