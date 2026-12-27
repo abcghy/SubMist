@@ -1154,9 +1154,9 @@ private func renderSubtitleFrame(
   return rep.cgImage!
 }
 
-/// Renders a synthetic 1280×720 video frame with stacked two-line bilingual hard subtitles.
-private func renderBilingualSubtitleFrame(
-  topLine: String, bottomLine: String, danmaku: (text: String, xFraction: Double)? = nil, cornerLogo: String? = "TV-NEWS"
+/// Renders a synthetic 1280×720 video frame with arbitrary stacked subtitle lines (`centerYFraction` in AppKit bottom-left coordinates).
+private func renderMultiLineSubtitleFrame(
+  lines: [(text: String, centerYFraction: CGFloat)], danmaku: (text: String, xFraction: Double)? = nil, cornerLogo: String? = "TV-NEWS"
 ) -> CGImage {
   let width = 1280
   let height = 720
@@ -1193,11 +1193,20 @@ private func renderBilingualSubtitleFrame(
   if let danmaku {
     drawOutlined(danmaku.text, fontSize: 32, centerX: CGFloat(width) * danmaku.xFraction, centerY: CGFloat(height) * 0.85, alpha: 0.95)
   }
-  // AppKit origin is bottom-left: 19.5% and 11.5% from bottom map to top-left midY ≈ 0.805 and 0.885.
-  drawOutlined(topLine, fontSize: 38, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.195, alpha: 1.0)
-  drawOutlined(bottomLine, fontSize: 38, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.115, alpha: 1.0)
+  for line in lines {
+    drawOutlined(line.text, fontSize: 38, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * line.centerYFraction, alpha: 1.0)
+  }
   NSGraphicsContext.restoreGraphicsState()
   return rep.cgImage!
+}
+
+/// Renders a synthetic 1280×720 video frame with stacked two-line bilingual hard subtitles.
+private func renderBilingualSubtitleFrame(
+  topLine: String, bottomLine: String, danmaku: (text: String, xFraction: Double)? = nil, cornerLogo: String? = "TV-NEWS"
+) -> CGImage {
+  // AppKit origin is bottom-left: 19.5% and 11.5% from bottom map to top-left midY ≈ 0.805 and 0.885.
+  renderMultiLineSubtitleFrame(
+    lines: [(topLine, 0.195), (bottomLine, 0.115)], danmaku: danmaku, cornerLogo: cornerLogo)
 }
 
 /// Composites an opaque mask over `area` (normalised top-left coordinates) on `image` so real Vision OCR can verify
@@ -1652,6 +1661,125 @@ private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage 
       && wait(1.5) { manager.subtitleMaskLanguage == .all && manager.blurs.count == 1 } != nil,
     "\"Blur All\" from fresh languageNotFound creates blur immediately from cached lines")
   check(ocrState.withLock { $0.calls } == callsBeforeBlurAll, "\"Blur All\" recovery requires zero extra OCR calls")
+
+  // 10. Real Vision OCR regression checks for shifting bilingual line counts (P1 #1) and interleaved 4-line dialogue (P1 #2).
+  let shiftingLongFrame1 = renderMultiLineSubtitleFrame(lines: [
+    ("今天天气真的很不错", 0.275),
+    ("The weather today is wonderful", 0.195),
+    ("and perfect for a long walk", 0.115),
+  ])
+  let shiftingLongFrame2 = renderMultiLineSubtitleFrame(lines: [
+    ("我们去公园喝杯咖啡吧", 0.275),
+    ("Let us walk over to the park", 0.195),
+    ("and grab a hot cup of coffee", 0.115),
+  ])
+  let shiftingShortFrame = renderMultiLineSubtitleFrame(lines: [
+    ("今天天气真的很不错", 0.195),
+    ("The weather is great", 0.115),
+  ])
+  for b in manager.blurs { manager.remove(b) }
+  spin(0.15)
+  resetFrames([shiftingLongFrame1, shiftingLongFrame2, shiftingShortFrame, shiftingLongFrame1, shiftingShortFrame])
+  manager.subtitleMaskLanguage = .chinese
+  manager.detectSubtitles()
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.blurs.count == 1 } != nil,
+    "bilingual (shifting line count): real Vision OCR creates blur for Chinese Only", ocrSummary())
+  if let shiftBlur = manager.blurs.first {
+    let visLong = subtitleLanguagesVisibleInMaskedFrame(shiftingLongFrame1, area: shiftBlur.area)
+    let visShort = subtitleLanguagesVisibleInMaskedFrame(shiftingShortFrame, area: shiftBlur.area)
+    check(
+      !visLong.contains(.chinese) && visLong.contains(.english) && !visShort.contains(.chinese) && visShort.contains(.english),
+      "bilingual (shifting line count): Chinese Only covers Chinese on both long and short frames while leaving English readable",
+      "area=\(shiftBlur.area), long=\(visLong), short=\(visShort)")
+
+    // P2 check (a): switching language while blur is hidden updates area silently without popping blur open.
+    let beforeHiddenSwitch = shiftBlur.area
+    manager.setShown(false, for: shiftBlur)
+    spin(0.15)
+    manager.subtitleMaskLanguage = .english
+    spin(0.15)
+    check(
+      !shiftBlur.panel.isVisible && shiftBlur.area != beforeHiddenSwitch,
+      "switching language while blur is hidden updates area silently without popping blur open")
+    manager.setShown(true, for: shiftBlur)
+    spin(0.2)
+  }
+
+  // Interleaved 4-line dialogue (CN1 / EN1 / CN2 / EN2): sandwiched EN1 must never chop off CN1 or CN2.
+  let interleavedFrame1 = renderMultiLineSubtitleFrame(lines: [
+    ("第一句说话人中文", 0.355),
+    ("First speaker English line", 0.275),
+    ("第二句说话人中文", 0.195),
+    ("Second speaker English line", 0.115),
+  ])
+  let interleavedFrame2 = renderMultiLineSubtitleFrame(lines: [
+    ("你好欢迎来到这里", 0.355),
+    ("Hello and welcome here", 0.275),
+    ("很高兴见到你", 0.195),
+    ("Nice to meet you today", 0.115),
+  ])
+  let interleavedFrame3 = renderMultiLineSubtitleFrame(lines: [
+    ("我们开始今天的讨论", 0.355),
+    ("Let us start our discussion", 0.275),
+    ("好的没有问题", 0.195),
+    ("Sure no problem at all", 0.115),
+  ])
+  for b in manager.blurs { manager.remove(b) }
+  spin(0.15)
+  resetFrames([interleavedFrame1, interleavedFrame2, interleavedFrame3])
+  manager.subtitleMaskLanguage = .chinese
+  manager.detectSubtitles()
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.blurs.count == 1 } != nil,
+    "bilingual (interleaved 4-line): real Vision OCR creates blur for Chinese Only", ocrSummary())
+  if let interBlur = manager.blurs.first {
+    let visInter = subtitleLanguagesVisibleInMaskedFrame(interleavedFrame1, area: interBlur.area)
+    check(
+      !visInter.contains(.chinese) && visInter.contains(.english),
+      "bilingual (interleaved 4-line): Chinese Only covers both Chinese lines without chopping off either",
+      "area=\(interBlur.area), visible=\(visInter)")
+  }
+
+  // P2 check (b): scanning a second window of the same app replaces window 1 without clearing the new window's language cache.
+  let stubBilingualFrames: [[OCRTextBox]] = [
+    [
+      OCRTextBox(box: RelativeArea(x: 0.30, y: 0.78, width: 0.40, height: 0.048), text: "第一句中文"),
+      OCRTextBox(box: RelativeArea(x: 0.28, y: 0.84, width: 0.44, height: 0.044), text: "First English line"),
+    ],
+    [
+      OCRTextBox(box: RelativeArea(x: 0.30, y: 0.78, width: 0.40, height: 0.048), text: "第二句中文"),
+      OCRTextBox(box: RelativeArea(x: 0.28, y: 0.84, width: 0.44, height: 0.044), text: "Second English line"),
+    ],
+    [
+      OCRTextBox(box: RelativeArea(x: 0.30, y: 0.78, width: 0.40, height: 0.048), text: "第三句中文"),
+      OCRTextBox(box: RelativeArea(x: 0.28, y: 0.84, width: 0.44, height: 0.044), text: "Third English line"),
+    ],
+  ]
+  stand.send("sibling")
+  if wait(
+    2.0,
+    until: {
+      guard let front = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen()) else { return false }
+      return front.id != playerWin.id
+    }) != nil
+  {
+    spin(0.2)
+    resetFrames(Array(repeating: shiftingShortFrame, count: 3), stubBoxes: stubBilingualFrames)
+    manager.subtitleMaskLanguage = .chinese
+    manager.detectSubtitles()
+    check(
+      wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.blurs.first?.lastPlayerID != playerWin.id } != nil,
+      "scanning a sibling window replaces the old blur")
+    if let siblingBlur = manager.blurs.first {
+      let sibCN = siblingBlur.area
+      manager.subtitleMaskLanguage = .english
+      check(
+        wait(1.5) { siblingBlur.area != sibCN && siblingBlur.area.y > sibCN.y } != nil,
+        "switching language immediately after scanning a sibling window still uses the new window's cache",
+        "cn=\(sibCN), en=\(siblingBlur.area)")
+    }
+  }
   manager.subtitleMaskLanguage = .all
 }
 MainActor.assumeIsolated { runChecks() }

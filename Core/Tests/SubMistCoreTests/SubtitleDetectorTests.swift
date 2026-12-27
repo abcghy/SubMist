@@ -400,6 +400,142 @@ private func obs(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ text: Str
   #expect(SubtitleDetector.shouldStopEarly(frames: englishOnlyFrames, options: SubtitleDetectionOptions(maskLanguage: .english)))
 }
 
+@Test func coversTargetLanguageAcrossVerticalLineCountShiftsInBothOrders() {
+  // P1 #1 regression: top-CN / bottom-EN anchored to the bottom. When long English wraps to 2 lines (y=0.78, 0.84),
+  // Chinese shifts up to y=0.72; on short English frames, Chinese drops to y=0.78.
+  // Even when long frames outnumber short frames (long, long, short), Chinese-only MUST cover BOTH y=0.72 and y=0.78.
+  let cnTopShiftingFrames: [[OCRTextBox]] = [
+    [
+      obs(0.32, 0.72, 0.36, 0.048, "今天天气真的很不错"),
+      obs(0.24, 0.78, 0.52, 0.044, "The weather today is really wonderful"),
+      obs(0.28, 0.84, 0.44, 0.044, "and perfect for a long walk"),
+    ],
+    [
+      obs(0.30, 0.72, 0.40, 0.048, "我们去公园喝杯咖啡吧"),
+      obs(0.24, 0.78, 0.52, 0.044, "Let us head over to the park soon"),
+      obs(0.30, 0.84, 0.40, 0.044, "and grab a warm cup of coffee"),
+    ],
+    [
+      obs(0.34, 0.78, 0.32, 0.048, "今天天气真的很不错"),
+      obs(0.30, 0.84, 0.40, 0.044, "The weather is great"),
+    ],
+  ]
+
+  let cnOnly = SubtitleDetector.detect(frames: cnTopShiftingFrames, options: SubtitleDetectionOptions(maskLanguage: .chinese))
+  #expect(cnOnly != nil)
+  if let cnOnly {
+    #expect(cnOnly.matchedMaskLanguage)
+    // Must cover both long-frame Chinese (0.72...0.768) and short-frame Chinese (0.78...0.828),
+    // while stopping cleanly above the bottom English-only line (0.84).
+    #expect(cnOnly.area.y <= 0.72)
+    #expect(cnOnly.area.y + cnOnly.area.height >= 0.828)
+    #expect(cnOnly.area.y + cnOnly.area.height <= 0.836)
+  }
+
+  let enOnly = SubtitleDetector.detect(frames: cnTopShiftingFrames, options: SubtitleDetectionOptions(maskLanguage: .english))
+  #expect(enOnly != nil)
+  if let enOnly {
+    #expect(enOnly.matchedMaskLanguage)
+    // Must cover both English lines (0.78...0.884) while leaving the top Chinese-only band (0.72...0.768) clear.
+    #expect(enOnly.area.y >= 0.772)
+    #expect(enOnly.area.y <= 0.78)
+    #expect(enOnly.area.y + enOnly.area.height >= 0.884)
+  }
+
+  // Reversed bilingual order: JP top / CN bottom where CN wraps on frame 2, pushing JP up to y=0.72.
+  let jpTopShiftingFrames: [[OCRTextBox]] = [
+    [
+      obs(0.32, 0.78, 0.36, 0.048, "今日は東京駅へ行きます"),
+      obs(0.34, 0.84, 0.32, 0.048, "今天要去东京站"),
+    ],
+    [
+      obs(0.30, 0.78, 0.40, 0.048, "とても楽しみにしています"),
+      obs(0.35, 0.84, 0.30, 0.048, "非常期待"),
+    ],
+    [
+      obs(0.30, 0.72, 0.40, 0.048, "一緒に公園へ行きましょう"),
+      obs(0.28, 0.78, 0.44, 0.048, "我们吃完午饭以后一起"),
+      obs(0.32, 0.84, 0.36, 0.048, "去附近的公园散步吧"),
+    ],
+  ]
+
+  let jpOnly = SubtitleDetector.detect(frames: jpTopShiftingFrames, options: SubtitleDetectionOptions(maskLanguage: .japanese))
+  #expect(jpOnly?.matchedMaskLanguage == true)
+  #expect((jpOnly?.area.y ?? 1) <= 0.72)
+  #expect(((jpOnly?.area.y ?? 0) + (jpOnly?.area.height ?? 0)) >= 0.828)
+  #expect(((jpOnly?.area.y ?? 0) + (jpOnly?.area.height ?? 0)) <= 0.836)
+
+  let cnFromJpShift = SubtitleDetector.detect(frames: jpTopShiftingFrames, options: SubtitleDetectionOptions(maskLanguage: .chinese))
+  #expect(cnFromJpShift?.matchedMaskLanguage == true)
+  #expect((cnFromJpShift?.area.y ?? 0) >= 0.772)
+  #expect((cnFromJpShift?.area.y ?? 1) <= 0.78)
+  #expect(((cnFromJpShift?.area.y ?? 0) + (cnFromJpShift?.area.height ?? 0)) >= 0.888)
+}
+
+@Test func sandwichedPreservedOrNeutralLineNeverChopsOffTargetSubtitleLines() {
+  // P1 #2 regression (a): Two-speaker interleaved bilingual dialogue in one contiguous group: CN1 / EN1 / CN2 / EN2.
+  let interleavedFrames: [[OCRTextBox]] = [
+    [
+      obs(0.30, 0.64, 0.40, 0.048, "第一句说话人中文"),
+      obs(0.28, 0.70, 0.44, 0.044, "First speaker English line"),
+      obs(0.30, 0.76, 0.40, 0.048, "第二句说话人中文"),
+      obs(0.28, 0.82, 0.44, 0.044, "Second speaker English line"),
+    ],
+    [
+      obs(0.32, 0.64, 0.36, 0.048, "你好欢迎来到这里"),
+      obs(0.28, 0.70, 0.44, 0.044, "Hello and welcome here"),
+      obs(0.32, 0.76, 0.36, 0.048, "很高兴见到你"),
+      obs(0.30, 0.82, 0.40, 0.044, "Nice to meet you"),
+    ],
+  ]
+
+  let cnMask = SubtitleDetector.detect(frames: interleavedFrames, options: SubtitleDetectionOptions(maskLanguage: .chinese))
+  #expect(cnMask != nil)
+  if let cnMask {
+    #expect(cnMask.matchedMaskLanguage)
+    #expect(cnMask.lines.count == 4)
+    // Must cover BOTH CN1 (0.64...0.688) and CN2 (0.76...0.808), while stopping above EN2 (0.82).
+    #expect(cnMask.area.y <= 0.64)
+    #expect(cnMask.area.y + cnMask.area.height >= 0.808)
+    #expect(cnMask.area.y + cnMask.area.height <= 0.816)
+  }
+
+  let enMask = SubtitleDetector.detect(frames: interleavedFrames, options: SubtitleDetectionOptions(maskLanguage: .english))
+  #expect(enMask != nil)
+  if let enMask {
+    #expect(enMask.matchedMaskLanguage)
+    #expect(enMask.lines.count == 4)
+    // Must cover BOTH EN1 (0.70...0.744) and EN2 (0.82...0.864), while stopping below CN1 (0.688).
+    #expect(enMask.area.y >= 0.692)
+    #expect(enMask.area.y <= 0.70)
+    #expect(enMask.area.y + enMask.area.height >= 0.864)
+  }
+
+  // P1 #2 regression (b): Monolingual Chinese with a numeric/neutral (`.other`) line sandwiched in the middle.
+  let numericMiddleFrames: [[OCRTextBox]] = [
+    [
+      obs(0.32, 0.720, 0.36, 0.048, "第一行中文字幕"),
+      obs(0.42, 0.775, 0.16, 0.042, "2026 - 12"),
+      obs(0.32, 0.825, 0.36, 0.048, "第二行中文字幕"),
+    ],
+    [
+      obs(0.32, 0.720, 0.36, 0.048, "下一句第一行中文"),
+      obs(0.42, 0.775, 0.16, 0.042, "100 / 200"),
+      obs(0.32, 0.825, 0.36, 0.048, "下一句第二行中文"),
+    ],
+  ]
+
+  let cnWithNumericMiddle = SubtitleDetector.detect(
+    frames: numericMiddleFrames, options: SubtitleDetectionOptions(maskLanguage: .chinese))
+  #expect(cnWithNumericMiddle != nil)
+  if let cnWithNumericMiddle {
+    #expect(cnWithNumericMiddle.matchedMaskLanguage)
+    // Neither line 1 (0.720...0.768) nor line 2 (0.825...0.873) may be chopped off by the neutral middle row.
+    #expect(cnWithNumericMiddle.area.y < 0.720)
+    #expect(cnWithNumericMiddle.area.y + cnWithNumericMiddle.area.height > 0.873)
+  }
+}
+
 @Test func paddingProvidesHorizontalAndVerticalRoomWithinWindowBounds() {
   // Short subtitle near the middle gets at least 60% width.
   let short = SubtitleDetector.padded(box: RelativeArea(x: 0.44, y: 0.85, width: 0.12, height: 0.05), lineHeight: 0.05)

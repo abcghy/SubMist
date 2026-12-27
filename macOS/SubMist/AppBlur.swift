@@ -314,6 +314,20 @@ final class AppBlur: Identifiable {
     onStateChange?()
   }
 
+  /// Updates the stored relative area without showing or animating the panel (used when switching mask language
+  /// while the blur is hidden or on another Space so it reappears already aligned to the new language).
+  func updateAreaSilently(_ targetRelative: RelativeArea) {
+    stopBounceAnimation()
+    liveDragArea = nil
+    area = targetRelative
+    let resolved = targetRelative.resolved(in: playerFrame)
+    currentVisibleArea = resolved
+    if panel.isVisible {
+      panel.cover(resolved, style: style, strength: strength)
+    }
+    onStateChange?()
+  }
+
   func toolbarScreen() -> Rect {
     screenForToolbar()
   }

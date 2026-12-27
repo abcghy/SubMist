@@ -133,22 +133,38 @@ public struct SubtitleDetectionOptions: Equatable, Sendable {
   }
 }
 
-/// One horizontal line band inside the detected subtitle region, carrying its dominant language for #15.
+/// One horizontal line band inside the detected subtitle region, carrying its language tags for #15.
 public struct SubtitleLineCluster: Equatable, Sendable {
   public var box: RelativeArea
   public var lineHeight: Double
   public var frameCount: Int
   public var distinctTextCount: Int
   public var dominantLanguage: SubtitleLanguage
+  /// All concrete languages observed in this vertical band across sampled frames (never stores text).
+  /// When subtitle line counts shift across frames (e.g. a wrapped second line pushes the top language up),
+  /// a single band can hold two different languages on different frames; masking prefers covering the target.
+  public var observedLanguages: Set<SubtitleLanguage>
 
   public init(
-    box: RelativeArea, lineHeight: Double, frameCount: Int, distinctTextCount: Int, dominantLanguage: SubtitleLanguage
+    box: RelativeArea,
+    lineHeight: Double,
+    frameCount: Int,
+    distinctTextCount: Int,
+    dominantLanguage: SubtitleLanguage,
+    observedLanguages: Set<SubtitleLanguage>? = nil
   ) {
     self.box = box
     self.lineHeight = lineHeight
     self.frameCount = frameCount
     self.distinctTextCount = distinctTextCount
     self.dominantLanguage = dominantLanguage
+    self.observedLanguages = observedLanguages ?? [dominantLanguage]
+  }
+
+  /// Whether this line band should be masked under `maskLanguage`.
+  public func matches(_ maskLanguage: SubtitleMaskLanguage) -> Bool {
+    if maskLanguage == .all { return true }
+    return observedLanguages.contains { maskLanguage.matches($0) }
   }
 }
 
@@ -336,13 +352,16 @@ public enum SubtitleDetector {
 
     let allRawBox = best.dropFirst().reduce(best[0].box) { $0.union($1.box) }
     let allLineHeight = median(best.map(\.height))
-    let lines = best.map { row in
-      SubtitleLineCluster(
+    let lines = best.enumerated().map { index, row in
+      let dominant = row.dominantLanguage
+      let observed = observedLanguages(forRowAt: index, in: best, dominant: dominant)
+      return SubtitleLineCluster(
         box: row.box,
         lineHeight: row.height,
         frameCount: row.frameCount,
         distinctTextCount: row.distinctTextCount,
-        dominantLanguage: row.dominantLanguage
+        dominantLanguage: dominant,
+        observedLanguages: observed
       )
     }
     let hasTextChanged = best.contains { $0.distinctTextCount >= 2 }
@@ -400,25 +419,35 @@ public enum SubtitleDetector {
       return .matched(area: area, rawBox: rawBox, matchedLines: ordered)
     }
 
-    let matched = ordered.filter { maskLanguage.matches($0.dominantLanguage) }
+    let matched = ordered.filter { $0.matches(maskLanguage) }
     guard !matched.isEmpty else {
       return .languageNotFound(availableLanguages: available)
     }
-    let preserved = ordered.filter { !maskLanguage.matches($0.dominantLanguage) }
+    let preserved = ordered.filter { !$0.matches(maskLanguage) }
     let rawBox = matched.dropFirst().reduce(matched[0].box) { $0.union($1.box) }
     let lineHeight = median(matched.map(\.lineHeight))
 
+    // Only clamp vertical padding against preserved lines strictly outside `rawBox`.
+    // A preserved or neutral line sandwiched between two target lines sits inside `rawBox` and must never chop off a target line.
     var minYLimit = 0.0
     var maxYLimit = 1.0
-    if let lowestAbove = preserved.filter({ $0.box.midY < rawBox.midY && $0.box.maxY <= rawBox.maxY }).max(by: {
-      $0.box.maxY < $1.box.maxY
-    }) {
-      minYLimit = min(rawBox.midY, max(0.0, (lowestAbove.box.maxY + rawBox.y) / 2))
+    if let lowestAbove = preserved.filter({ $0.box.midY < rawBox.y }).max(by: { $0.box.maxY < $1.box.maxY }) {
+      let midpoint = (lowestAbove.box.maxY + rawBox.y) / 2
+      if lowestAbove.box.maxY <= rawBox.y {
+        minYLimit = max(0.0, midpoint)
+      } else {
+        let firstMatched = matched[0].box
+        minYLimit = max(0.0, min(firstMatched.y + firstMatched.height * 0.25, midpoint))
+      }
     }
-    if let highestBelow = preserved.filter({ $0.box.midY > rawBox.midY && $0.box.y >= rawBox.y }).min(by: {
-      $0.box.y < $1.box.y
-    }) {
-      maxYLimit = max(rawBox.midY, min(1.0, (rawBox.maxY + highestBelow.box.y) / 2))
+    if let highestBelow = preserved.filter({ $0.box.midY > rawBox.maxY }).min(by: { $0.box.y < $1.box.y }) {
+      let midpoint = (rawBox.maxY + highestBelow.box.y) / 2
+      if highestBelow.box.y >= rawBox.maxY {
+        maxYLimit = min(1.0, midpoint)
+      } else {
+        let lastMatched = matched[matched.count - 1].box
+        maxYLimit = min(1.0, max(lastMatched.maxY - lastMatched.height * 0.25, midpoint))
+      }
     }
 
     let area = padded(box: rawBox, lineHeight: lineHeight, playerSize: playerSize, minY: minYLimit, maxY: maxYLimit)
@@ -500,10 +529,42 @@ public enum SubtitleDetector {
 
   static func orderedLanguages(in lines: [SubtitleLineCluster]) -> [SubtitleLanguage] {
     var result: [SubtitleLanguage] = []
-    for line in lines where !result.contains(line.dominantLanguage) {
-      result.append(line.dominantLanguage)
+    let tieOrder: [SubtitleLanguage] = [.chinese, .english, .japanese, .other]
+    for line in lines {
+      if !result.contains(line.dominantLanguage) {
+        result.append(line.dominantLanguage)
+      }
+      for lang in tieOrder where line.observedLanguages.contains(lang) && !result.contains(lang) {
+        result.append(lang)
+      }
     }
     return result
+  }
+
+  /// Collects every concrete language genuinely seen in `group[rowIndex]`.
+  /// An all-Kanji observation on a Japanese-dominant row is treated as Japanese when no other row in that same frame
+  /// carries Japanese, preventing all-Kanji Japanese phrases from pulling the row into Chinese-only masks.
+  private static func observedLanguages(
+    forRowAt rowIndex: Int, in group: [Row], dominant: SubtitleLanguage
+  ) -> Set<SubtitleLanguage> {
+    let row = group[rowIndex]
+    var observed: Set<SubtitleLanguage> = []
+    for item in row.items {
+      let lang = item.observation.language
+      guard lang != .other else { continue }
+      if dominant == .japanese && lang == .chinese {
+        let japaneseElsewhereInFrame = group.enumerated().contains { otherIdx, otherRow in
+          otherIdx != rowIndex
+            && otherRow.items.contains { $0.frame == item.frame && $0.observation.language == .japanese }
+        }
+        if !japaneseElsewhereInFrame {
+          observed.insert(.japanese)
+          continue
+        }
+      }
+      observed.insert(lang)
+    }
+    return observed.isEmpty ? [dominant] : observed
   }
 
   private struct Row {
