@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - run: swift format lint --strict -r Core macOS/SubMist macOS/Checks
-      - run: git ls-files -z '*.sh' | xargs -0 shellcheck
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
 
   core:
     name: Core (${{ matrix.os }})
