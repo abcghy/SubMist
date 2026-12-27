@@ -1,34 +1,49 @@
 # 给开发者和 AI agent 的说明
 
-SubMist 是 macOS 菜单栏应用，用模糊遮住视频里的硬字幕，帮助练听力。先看 [ROADMAP.md](ROADMAP.md) 和 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+SubMist 是 macOS 菜单栏应用，用模糊遮住视频里的硬字幕，帮助练听力。
+
+## 先看哪里
+
+| 想知道 | 看 |
+|---|---|
+| 现在做到哪、接下来做什么 | [ROADMAP.md](ROADMAP.md) 和 GitHub Issue |
+| 怎么领任务、交接、提交、合并 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| 怎么审查 | [REVIEW.md](REVIEW.md) |
+| 代码怎么分工、为什么这样做 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 界面长什么样、动画和尺寸 | [docs/design/README.md](docs/design/README.md) |
 
 ## 目录
 
 - `Core/`：各平台共用的纯逻辑，Swift 包
 - `macOS/`：macOS 应用，Xcode 工程。新文件放进 `macOS/SubMist/` 会自动加入工程，不用改工程文件
-- `macOS/Checks/`：用替身窗口检查真实的应用代码，需要桌面环境，CI 不跑
-- `docs/design/`：界面设计，尺寸、动画、出现时机都在它的 README 里
-- `Experiments/`：一次性的验证程序和结果，不是产品代码
+- `macOS/Checks/`：用替身窗口检查真实的应用代码
+- `scripts/`：开发流程用的脚本
+- `Experiments/`：一次性的验证程序和结果，不是产品代码，不受格式检查
 
 ## 命令
 
 ```sh
+scripts/claim.sh 28                                      # 领任务
 swift test --package-path Core
+swift format -i -r Core macOS/SubMist macOS/Checks       # 提交前运行，CI 会检查
 xcodebuild build -project macOS/SubMist.xcodeproj -scheme SubMist -destination 'generic/platform=macOS' -derivedDataPath macOS/build -quiet
 open macOS/build/Build/Products/Debug/SubMist.app
-macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口
+macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口；有别人在跑时会自动排队
 ```
 
 ## 规则
 
-- 任务以 GitHub Issue 为准。动手前先读对应 Issue 的完成标准和评论，做完逐条核对，没验证的如实写明。
-- 每个任务开一个分支，通过 PR 合并，“All checks” 必须通过。CI 只检查受改动影响的部分，只用 Intel 的 macOS 机器，因为苹果芯片的经常排不上队；苹果芯片上靠本机跑 `macOS/Checks/run.sh`。
-- 改动模糊窗口、跟随或样式后，必须跑 `macOS/Checks/run.sh`，并亲眼看它生成的 `legibility.png`，人眼比 OCR 更容易认出字。
+- 任务以 GitHub Issue 为准，流程见 CONTRIBUTING.md。只做带 `ready` 标签的任务，做完逐条核对完成标准，没验证的如实写明。
+- 改动模糊窗口、跟随或样式后，必须在苹果芯片的 Mac 上跑 `macOS/Checks/run.sh`，并亲眼看它生成的 `legibility.png`，人眼比 OCR 更容易认出字。
 - `Core/` 不引入任何平台框架（AppKit、Vision、CoreGraphics 等）。能写成纯逻辑的判断都放进 Core，并写测试。
 - 私有 API 只用于可调强度的高斯模糊，集中在一个文件里，不可用时必须能退回公开 API 的样式。
 - 手动画框和模糊不能依赖任何系统权限。只有 OCR 和按网站记忆可以申请权限。
 - 画面只在本机处理，不保存、不上传。
 - 界面照 `docs/design/README.md` 做。菜单栏菜单和设置窗口直接用系统原生控件，不另出设计。
+- 界面文字同时写英文和简体中文，放在 `Localizable.xcstrings`。
+- 代码注释用英文，只写代码本身看不出来的原因。Issue、PR 和文档用中文，`README.md` 和 `SECURITY.md` 除外。
+- 提交用 GitHub 的匿名邮箱，不把任何人的真实邮箱、本机路径或屏幕截图里的隐私内容写进仓库。
+- 学到了别人也会踩的坑，就写进下面的列表；结论变了，就改掉旧的，不要两种说法并存。
 
 ## 已经踩过的坑
 
@@ -40,3 +55,14 @@ macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口
 - 画测试字幕时先画描边、再画文字，反过来会吃掉笔画。
 - `NSVisualEffectView` 在视频上接近纯灰，不要用。
 - 用 `CGWindowListCreateImageFromArray` 截图时，画面按传入的顺序合成，不能证明真实层级，要看窗口列表。
+- GitHub 上苹果芯片的 macOS 机器经常排不上队，所以 CI 只用 Intel 的，苹果芯片版本只编译不运行。
+
+## Code Review Rules
+
+完整标准见 [REVIEW.md](REVIEW.md)，审查前先读它。最不能放过的几条：
+
+- 画面、识别出的文字、窗口标题或网址被保存、写进日志或传出去
+- 手动画框和模糊开始依赖系统权限
+- 字幕会闪出来或能读出来，或者模糊挡住了别的软件
+- `Core/` 引入平台框架，私有 API 出现在 `PrivateGaussian.swift` 以外
+- 完成标准没做到却勾选了，或为了通过检查而放宽测试

@@ -1,0 +1,22 @@
+name: 开发任务 / Task
+description: 维护者和 agent 用，写法见 CONTRIBUTING.md / For maintainers and agents
+body:
+  - type: textarea
+    id: goal
+    attributes: { label: 目标 }
+    validations: { required: true }
+  - type: textarea
+    id: done
+    attributes:
+      label: 完成标准
+      description: 能逐条核对的结果
+      value: "- [ ] "
+    validations: { required: true }
+  - type: textarea
+    id: not
+    attributes: { label: 不做 }
+  - type: textarea
+    id: files
+    attributes:
+      label: 会改哪些文件
+      description: 用来判断能不能和别的任务并行

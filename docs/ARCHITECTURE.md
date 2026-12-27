@@ -1,31 +1,52 @@
-# 架构说明（草案）
+# 架构说明
 
 语言是 Swift，分成两层。
 
 ## Core：各平台共用
 
-只有纯逻辑，不允许引入 AppKit、Vision 等平台框架：
+只有纯逻辑，不允许引入 AppKit、Vision 等平台框架。坐标原点在主显示器左上角，y 向下。
 
-- 配置和存储格式
-- 根据软件或网站匹配对应的配置
-- 屏幕、窗口、画面之间的坐标换算
-- 从 OCR 结果里判断哪些文字是字幕
-- 显示、隐藏、偷看、锁定等状态的切换规则
+| 文件 | 负责什么 |
+|---|---|
+| `Rect` | 矩形、取整、相对播放器窗口的位置 |
+| `AreaEdit` | 拖动和缩放模糊区域时的边界和最小尺寸 |
+| `OverlayStacking` | 模糊该浮在最上面、排在播放器正上方，还是隐藏 |
+| `PlayerTracker` | 窗口列表变化后，哪个才是播放器窗口 |
+| `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
+
+以后还会放进来的：配置和存储格式、按软件或网站匹配配置、从 OCR 结果判断哪些是字幕、工具栏出现和收回的时机。
 
 CI 会在 macOS、Linux、Windows 上都编译并测试 Core，一旦混进平台专属代码就会失败。
 
 ## 平台层：各平台各写一份
 
-Core 用协议描述需要什么能力，平台层负责实现：
+Core 给出判断，平台层提供数据并执行。等第二个平台开始做时，再决定要不要抽出协议。
 
-| 能力 | macOS 实现 |
+| 能力 | macOS 用什么 |
 |---|---|
 | 模糊窗口 | `NSPanel` + `NSGlassEffectView`（macOS 26+），见下文 |
-| 截取画面 | ScreenCaptureKit（`SCScreenshotManager`，macOS 14+） |
-| 文字识别 | Vision |
+| 截取画面（还没做） | ScreenCaptureKit（`SCScreenshotManager`，macOS 14+） |
+| 文字识别（还没做） | Vision |
 | 前台软件和窗口位置 | `NSWorkspace`、`CGWindowListCopyWindowInfo` |
-| 全局快捷键 | `RegisterEventHotKey` |
-| 菜单栏和设置 | AppKit / SwiftUI |
+| 全局快捷键（还没做） | `RegisterEventHotKey` |
+| 菜单栏和设置 | SwiftUI |
+
+`macOS/SubMist/` 里的文件：
+
+| 文件 | 负责什么 |
+|---|---|
+| `SubMistApp` | 入口和菜单栏菜单 |
+| `BlurManager` | 管理所有模糊，决定多久检查一次窗口，保存样式设置 |
+| `AppBlur` | 一个软件的模糊：跟随播放器，执行 `OverlayStacking` 的结果 |
+| `BlurPanel` | 模糊窗口本身，鼠标点击会穿过它 |
+| `AdjustPanel` | 调整位置时可以拖动的边框 |
+| `AreaPicker` | 画框 |
+| `PrivateGaussian` | 唯一使用私有 API 的地方 |
+| `WindowList`、`ScreenGeometry` | 读取系统窗口列表，换算两套坐标 |
+
+**怎么跟随窗口**：别的软件的窗口移动时，系统不会通知我们，只能反复查看窗口列表。有变化或鼠标在操作时每秒 60 次，安静 0.4 秒后降到每秒 4 次。
+
+**怎么检查**：Core 用单元测试。平台层用 `macOS/Checks/`，它把应用的真实代码和替身播放器窗口放在一起跑，检查层级、跟随、全屏和耗电，并生成一张各种样式的对比图。
 
 ## 已有的实测结论
 
@@ -42,7 +63,7 @@ Core 用协议描述需要什么能力，平台层负责实现：
 
 ## 关于私有 API
 
-只用于"可调强度的高斯模糊"这一种样式，集中放在一个文件里。运行时先检查是否可用，不可用就退回公开 API 的样式。因此这个版本不能上架 Mac App Store。
+只用于“可调强度的高斯模糊”这一种样式，集中放在一个文件里。运行时先检查是否可用，不可用就退回公开 API 的样式。因此这个版本不能上架 Mac App Store。
 
 ## 最低系统版本
 
