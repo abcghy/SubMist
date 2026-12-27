@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>触发时机和工具栏位置</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.w{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:center;padding:14px 0;border-top:1px solid #e3e3e8}
+.w h3{margin:0;font-size:18px;line-height:26px;font-weight:600}.w p{margin:4px 0 0;font-size:15px;line-height:22px;color:#5f5f66}
+.b{display:flex;gap:3px;height:52px;font-size:15px;line-height:20px}.b div{display:flex;align-items:center;padding:0 12px;border-radius:10px;box-sizing:border-box;white-space:nowrap}
+.s0{background:#efeff2;color:#5f5f66}.s1{background:#dbe8fb;color:#123f7a}.s2{background:#0a6fe0;color:#fff}.s3{background:#1d1d1f;color:#fff}
+.m{position:relative;height:156px;border-radius:14px;background:#26343d;overflow:hidden}.m i{position:absolute;display:block}
+.m .f{background:#b9c6cc;border-radius:7px}.m .q{background:#fff;border-radius:6px;height:12px;width:72px}.m .p{left:12px;right:12px;bottom:12px;height:3px;border-radius:2px;background:rgba(255,255,255,.45)}
+.h h3{margin:12px 0 0;font-size:18px;line-height:26px;font-weight:600}.h p{margin:2px 0 0;font-size:15px;line-height:23px;color:#5f5f66}
+.v{position:relative;height:150px;border-radius:14px;overflow:hidden}.v img{position:absolute;width:1100px;height:619px;left:-250px;top:-300px}
+.v .g{position:absolute;left:28px;top:50px;height:50px;padding:0 22px;border-radius:25px;display:flex;align-items:center;gap:22px;font-size:16px}
+</style>
+</helmet>
+<div style="width: 1280px; height: 1120px; box-sizing: border-box; padding: 44px 56px; background: #fff; color: #1d1d1f; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; display: flex; flex-direction: column; justify-content: space-between">
+<div>
+<h1 style="margin: 0 0 6px; font-size: 36px; line-height: 44px; font-weight: 700">停下来才出现，路过不打扰</h1>
+<p style="margin: 0 0 18px; font-size: 17px; line-height: 27px; color: #5f5f66">停留的判断：鼠标在模糊条上，0.4 秒内移动不超过 24。色块长度只表示先后，不按时间比例。</p>
+<div class="w"><div><h3>快速划过</h3><p>去点进度条时常见</p></div><div class="b"><div class="s0" style="width: 180px">经过模糊条</div><div class="s0" style="flex: 1">没有任何反应</div></div></div>
+<div class="w"><div><h3>停下来</h3><p>想用工具栏</p></div><div class="b"><div class="s0" style="width: 130px">停留 0.18 秒</div><div class="s1" style="width: 190px">描边微亮，到 0.4 秒</div><div class="s2" style="flex: 1">工具栏滑出，就在鼠标上方</div><div class="s1" style="width: 170px">移出，等 0.5 秒</div><div class="s0" style="width: 80px">收回</div></div></div>
+<div class="w"><div><h3>停下来又点击</h3><p>想暂停视频</p></div><div class="b"><div class="s0" style="width: 130px">停留不到 0.4 秒</div><div class="s3" style="width: 240px">点击穿过去，视频暂停</div><div class="s0" style="flex: 1">这次不再唤出，移出再进来才重新计时</div></div></div>
+<div class="w"><div><h3>鼠标忘在上面</h3><p>专心看视频</p></div><div class="b"><div class="s2" style="width: 320px">工具栏出现后 3 秒没有移动</div><div class="s0" style="flex: 1">自己收回，移动超过 24 才重新计时</div></div></div>
+</div>
+
+<div>
+<h2 style="margin: 0 0 16px; font-size: 26px; line-height: 34px; font-weight: 700">工具栏放在哪里</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+<div class="h"><div class="m"><i class="f" style="left: 48px; right: 48px; top: 104px; height: 20px"></i><i class="q" style="left: 101px; top: 87px"></i><i class="p"></i></div><h3>上方，默认</h3><p>避开进度条，左右跟随鼠标停下的位置</p></div>
+<div class="h"><div class="m"><i class="f" style="left: 48px; right: 48px; top: 8px; height: 20px"></i><i class="q" style="left: 101px; top: 33px"></i><i class="p"></i></div><h3>下方</h3><p>模糊条距屏幕顶不到 66 时使用</p></div>
+<div class="h"><div class="m"><i class="f" style="left: 48px; right: 48px; top: 8px; height: 124px"></i><i class="q" style="left: 101px; top: 14px; box-shadow: 0 0 0 1px rgba(0,0,0,0.25)"></i><i class="p"></i></div><h3>模糊条内部</h3><p>上下都放不下时，贴内侧顶边，留 8</p></div>
+<div class="h"><div class="m"><i class="f" style="left: 48px; right: 48px; top: 104px; height: 20px"></i><i class="q" style="left: 48px; top: 87px"></i><i class="p"></i></div><h3>靠近两端</h3><p>与模糊条的端点对齐，不超出去</p></div>
+</div></div>
+
+<div>
+<h2 style="margin: 0 0 16px; font-size: 26px; line-height: 34px; font-weight: 700">亮暗画面都看得清</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.15fr); gap: 24px; align-items: center">
+<div class="v"><img src="./assets/3279f2a0a130d85d0c1f7907be2f00d4.jpg" alt="白天的海边画面"><div class="g" style="background: rgba(250,250,252,0.78); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 6px 20px rgba(0,0,0,0.14)">亮度高于 0.6，深色图标</div></div>
+<div class="v"><img src="./assets/cac633132a6d9f00838d2b29efdcd31d.jpg" alt="夜晚的海边画面"><div class="g" style="color: #fff; background: rgba(40,40,45,0.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.24), 0 6px 20px rgba(0,0,0,0.34)">亮度低于 0.45，白色图标</div></div>
+<p style="margin: 0; font-size: 16px; line-height: 26px">按工具栏背后的平均亮度选深浅，用 0.25 秒渐变切换。0.45 到 0.6 之间保持原样，画面忽明忽暗时不会来回跳。手柄和描边都是白线外加一圈细黑线，在任何画面上都能看见。</p>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1120}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

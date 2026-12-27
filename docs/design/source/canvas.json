@@ -1,0 +1,41 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1256,
+      "title": "交互原型",
+      "is_interactive": true
+    },
+    {
+      "file": "Trigger.dc.html",
+      "x": 2000,
+      "y": 0,
+      "w": 1280,
+      "h": 1120,
+      "title": "触发和位置"
+    },
+    {
+      "file": "Motion.dc.html",
+      "x": 3360,
+      "y": 0,
+      "w": 1280,
+      "h": 1120,
+      "title": "动效",
+      "is_interactive": true
+    },
+    {
+      "file": "Size.dc.html",
+      "x": 4720,
+      "y": 0,
+      "w": 1280,
+      "h": 1120,
+      "title": "尺寸"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

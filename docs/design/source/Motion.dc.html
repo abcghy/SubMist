@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>动画时长和曲线</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;font-size:16px;line-height:24px;text-align:left}
+.t th,.t td{padding:8px 16px 8px 0;border-top:1px solid #e3e3e8;vertical-align:middle;font-weight:400}
+.t thead th{border-top:0;color:#5f5f66;font-size:15px}.t tbody th{font-weight:600}
+.t code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:14px;white-space:nowrap}
+.t button{display:block;border:0;padding:0;background:#f2f5fa;border-radius:10px;cursor:pointer}.t button:hover{background:#e6edf8}.t button:focus-visible{outline:2.5px solid #0a84ff}
+.t svg{display:block}
+</style>
+</helmet>
+<div style="width: 1280px; height: 1120px; box-sizing: border-box; padding: 44px 56px; background: #fff; color: #1d1d1f; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: baseline; justify-content: space-between"><h1 style="margin: 0; font-size: 36px; line-height: 44px; font-weight: 700">动画时长和曲线</h1><span style="font-size: 16px; color: #5f5f66">点曲线可以重放，横轴 0 到 0.6 秒</span></div>
+<table class="t">
+<thead><tr><th scope="col" style="width: 15%">动作</th><th scope="col" style="width: 36%">变化</th><th scope="col" style="width: 9%">时长</th><th scope="col" style="width: 24%">曲线</th><th scope="col" style="width: 16%">图</th></tr></thead>
+<tbody>
+<tr><th scope="row">停留预兆</th><td>停到 0.18 秒时，模糊条描边 0 → 45%</td><td>0.30 秒</td><td><code>.smooth(duration: 0.30)</code></td><td><button aria-label="重放停留预兆" onClick="{{c.a.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.a.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.a.x}}" cy="{{c.a.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">工具栏出现</th><td>从模糊条后滑出 24，缩放 0.9 → 1；三组先聚后分，依次晚 25 毫秒</td><td>0.42 秒</td><td><code>.spring(duration: 0.42, bounce: 0.20)</code></td><td><button aria-label="重放工具栏出现" onClick="{{c.b.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.b.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.b.x}}" cy="{{c.b.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">工具栏收起</th><td>滑回模糊条后面并淡出，不回弹</td><td>0.26 秒</td><td><code>.smooth(duration: 0.26)</code></td><td><button aria-label="重放工具栏收起" onClick="{{c.c.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.c.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.c.x}}" cy="{{c.c.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">按住偷看</th><td>模糊半径 28 → 0，像雾散开；其余按钮淡到 35%</td><td>0.20 秒</td><td><code>.smooth(duration: 0.20)</code></td><td><button aria-label="重放按住偷看" onClick="{{c.d.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.d.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.d.x}}" cy="{{c.d.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">松手合上</th><td>模糊半径 0 → 28，比散开慢一点，不闪眼</td><td>0.34 秒</td><td><code>.smooth(duration: 0.34)</code></td><td><button aria-label="重放松手合上" onClick="{{c.e.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.e.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.e.x}}" cy="{{c.e.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">进入调整</th><td>模糊半径 28 → 14，边框和手柄淡入，工具栏换成“完成”</td><td>0.30 秒</td><td><code>.smooth(duration: 0.30)</code></td><td><button aria-label="重放进入调整" onClick="{{c.f.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.f.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.f.x}}" cy="{{c.f.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">拖动松手</th><td>拖动时紧跟鼠标，拖出屏幕只走四分之一，松手弹回</td><td>0.40 秒</td><td><code>.spring(duration: 0.40, bounce: 0.18)</code></td><td><button aria-label="重放拖动松手" onClick="{{c.g.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.g.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.g.x}}" cy="{{c.g.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">选区变模糊条</th><td>圆角 4 → 24 带一点回弹；模糊 0 → 28 同时进行，不回弹</td><td>0.45 秒</td><td><code>.spring(duration: 0.45, bounce: 0.20)</code></td><td><button aria-label="重放选区变模糊条" onClick="{{c.h.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.h.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.h.x}}" cy="{{c.h.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">识别后对准</th><td>模糊条滑到字幕的位置，提示停 1.3 秒后收起</td><td>0.50 秒</td><td><code>.spring(duration: 0.50, bounce: 0.14)</code></td><td><button aria-label="重放识别后对准" onClick="{{c.i.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.i.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.i.x}}" cy="{{c.i.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">样式面板</th><td>从“样式”按钮处放大 0.6 → 1，收起用 0.22 秒、不回弹</td><td>0.36 秒</td><td><code>.spring(duration: 0.36, bounce: 0.16)</code></td><td><button aria-label="重放样式面板" onClick="{{c.j.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.j.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.j.x}}" cy="{{c.j.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+<tr><th scope="row">识别中扫光</th><td>一道 34% 白光从左扫到右，循环，横轴是一整轮</td><td>1.80 秒</td><td><code>.timingCurve(0.45, 0, 0.55, 1)</code></td><td><button aria-label="重放识别中扫光" onClick="{{c.k.go}}"><svg width="180" height="60" viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="{{c.k.d}}" stroke="#0a6fe0" stroke-width="2.2"></path><circle cx="{{c.k.x}}" cy="{{c.k.y}}" r="5" fill="#0a6fe0"></circle></svg></button></td></tr>
+</tbody></table>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; font-size: 16px; line-height: 25px">
+<p style="margin: 0"><strong>可以随时打断。</strong>工具栏滑到一半鼠标又移开，就从当前位置、带着当前速度往回走，不会先播完或跳一下。</p>
+<p style="margin: 0"><strong>减少动态效果。</strong>系统开启这一项时，所有弹簧直接切到最终状态，扫光和旋转停止。</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1120}}'>
+class Component extends DCLogic {
+  state = { id: '', t: 1 };
+  spec = { a: [0.3, 0], b: [0.42, 0.2], c: [0.26, 0], d: [0.2, 0], e: [0.34, 0], f: [0.3, 0], g: [0.4, 0.18], h: [0.45, 0.2], i: [0.5, 0.14], j: [0.36, 0.16], k: null };
+  curve(id) {
+    this.cache = this.cache || {}; if (this.cache[id]) return this.cache[id];
+    const s = this.spec[id], out = []; let x = 0, v = 0;
+    for (let i = 0; i <= 120; i++) {
+      if (s) { out.push(x); const w = 2 * Math.PI / s[0], h = 0.6 / 120 / 10; for (let j = 0; j < 10; j++) { v += (w * w * (1 - x) - 2 * w * (1 - s[1]) * v) * h; x += v * h; } }
+      else { const X = i / 120; let a = 0, b = 1; for (let j = 0; j < 24; j++) { const u = (a + b) / 2, q = 3 * (1 - u) * (1 - u) * u * 0.45 + 3 * (1 - u) * u * u * 0.55 + u * u * u; q < X ? a = u : b = u; } out.push(3 * a * a - 2 * a * a * a); }
+    }
+    return this.cache[id] = out;
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); }
+  play(id) {
+    cancelAnimationFrame(this.raf); if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dur = id === 'k' ? 1800 : 600, t0 = performance.now(); this.setState({ id, t: 0 });
+    const f = (n) => { const t = Math.max(0, Math.min(1, (n - t0) / dur)); this.setState({ id, t }); if (t < 1) this.raf = requestAnimationFrame(f); };
+    this.raf = requestAnimationFrame(f);
+  }
+  renderVals() {
+    const c = {}, X = (i) => 10 + i * 160 / 120, Y = (v) => 50 - v * 38;
+    for (const id in this.spec) { const p = this.curve(id), i = this.state.id === id ? Math.round(this.state.t * 120) : 120; c[id] = { d: p.map((v, n) => (n ? 'L' : 'M') + X(n).toFixed(1) + ' ' + Y(v).toFixed(1)).join(''), x: X(i), y: Y(p[i]), go: () => this.play(id) }; }
+    return { c };
+  }
+}
+</script>
+</body>
+</html>

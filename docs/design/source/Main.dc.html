@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SubMist 交互原型</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}.g[data-cap]{position:relative;transform:translateZ(0)}
+.r{--k:1;--ink:#1d1d1f;--glass:rgba(250,250,252,.7);--hov:rgba(0,0,0,.08);--rim:inset 0 0 0 .5px rgba(255,255,255,.75),inset 0 1px 1px rgba(255,255,255,.95),inset 0 -1px 1px rgba(255,255,255,.4),0 0 0 .5px rgba(0,0,0,.12),0 6px 20px rgba(0,0,0,.14);--strip:#f5f5f7;--seg:#e4e4e8;--on:#fff;--txt:#1d1d1f;--sub:#5f5f66;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+.r[data-scene=dark]{--ink:#fff;--glass:rgba(40,40,45,.58);--hov:rgba(255,255,255,.14);--rim:inset 0 0 0 .5px rgba(255,255,255,.22),inset 0 1px 1px rgba(255,255,255,.38),inset 0 -1px 1px rgba(255,255,255,.1),0 0 0 .5px rgba(0,0,0,.5),0 6px 20px rgba(0,0,0,.34);--strip:#1c1c1e;--seg:#2c2c2e;--on:#5a5a5f;--txt:#f5f5f7;--sub:#a5a5ad}
+.r[data-slow="1"]{--k:4}
+.r button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:default}
+.r button:focus-visible,.r input:focus-visible{outline:2.5px solid #0a84ff;outline-offset:1px}
+.g{display:flex;align-items:center;box-sizing:border-box;height:44px;padding:4px;gap:4px;border-radius:22px;--o:0;color:var(--ink);transition:color calc(.25s*var(--k))}.g>*{opacity:var(--o)}
+.g::before{content:'';position:absolute;z-index:-1;left:0;top:0;width:320%;height:320%;clip-path:inset(0 68.75% 68.75% 0 round 22px);opacity:var(--o);background:var(--glass);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);transition:background calc(.25s*var(--k));pointer-events:none}
+.g::after{content:'';position:absolute;z-index:-1;inset:0;border-radius:22px;box-shadow:var(--rim);opacity:var(--o);pointer-events:none}
+.g .b{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;height:36px;min-width:36px;border-radius:18px;white-space:nowrap;transition:background calc(.12s*var(--k)) ease-out,transform calc(.18s*var(--k)) cubic-bezier(.2,.8,.2,1)}
+.g .b:hover,.g .b[data-on="1"]{background:var(--hov)}.g .b:active{transform:scale(.94)}.g .t{padding:0 14px 0 11px}
+.g .b.p{background:#0a6fe0;color:#fff}
+.b[data-tip]::after{content:attr(data-tip);position:absolute;bottom:50px;left:50%;transform:translate(-50%,3px);padding:4px 9px;border-radius:8px;font-size:12px;line-height:16px;color:var(--ink);background:var(--on);box-shadow:0 0 0 .5px rgba(0,0,0,.16),0 4px 12px rgba(0,0,0,.16);opacity:0;pointer-events:none;transition:opacity .1s,transform .18s}
+[data-side=below] .b[data-tip]::after{bottom:auto;top:50px}
+.b[data-tip]:not([data-on="1"]):hover::after{opacity:1;transform:translate(-50%,0);transition-delay:.6s}
+.sheen{position:absolute;inset:0;width:36%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.34),transparent);animation:sheen calc(1.8s*var(--k)) cubic-bezier(.45,0,.55,1) infinite}
+@keyframes sheen{from{transform:translateX(-110%)}to{transform:translateX(290%)}}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes pan{from{transform:scale(1.015)}to{transform:scale(1.06) translate(-.6%,-.5%)}}
+.k{position:absolute;display:flex;align-items:center;justify-content:center}.k i{display:block;background:#fff;border-radius:6px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 1px 4px rgba(0,0,0,.35);transition:transform calc(.18s*var(--k)) cubic-bezier(.2,.8,.2,1)}.k:hover i{transform:scale(1.25)}
+.mk{position:absolute;left:0;top:0;pointer-events:none;box-sizing:border-box}.ml{padding:2px 8px;border-radius:6px;background:#c4126b;color:#fff;font-size:15px;line-height:22px;white-space:nowrap}
+.sg{display:flex;gap:4px;padding:4px;border-radius:16px;background:var(--seg)}.sg button{height:48px;padding:0 20px;border-radius:12px;font-size:20px;color:var(--txt);white-space:nowrap;transition:background .15s}.sg button[aria-pressed=true]{background:var(--on);box-shadow:0 1px 3px rgba(0,0,0,.16)}
+@media (prefers-reduced-motion:reduce){.sheen,.r img,.r svg{animation:none!important}.r *{transition:none!important}}
+</style>
+</helmet>
+<div class="r" ref="{{rootRef}}" data-scene="{{scene}}" data-slow="{{slowAttr}}" style="width: 1920px; height: 1256px; position: relative; overflow: hidden; background: var(--strip); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 13px">
+<div data-e="stage" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: clip; background: #000; touch-action: none">
+<img src="./assets/3279f2a0a130d85d0c1f7907be2f00d4.jpg" alt="视频画面：白天的海边，两个人并肩坐在沙滩上" draggable="false" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: {{dayO}}; transition: opacity 0.4s; animation: pan 40s ease-in-out infinite alternate; animation-play-state: {{playState}}">
+<img src="./assets/cac633132a6d9f00838d2b29efdcd31d.jpg" alt="视频画面：夜晚的海边，对岸是城市灯火" draggable="false" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: {{nightO}}; transition: opacity 0.4s; animation: pan 40s ease-in-out infinite alternate; animation-play-state: {{playState}}">
+<div data-e="sub" style="position: absolute; left: 260px; top: {{subY}}; width: 1400px; height: 64px; line-height: 64px; text-align: center; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 46px; font-weight: 500; color: #fff; -webkit-text-stroke: 6px rgba(0,0,0,0.8); paint-order: stroke fill; white-space: nowrap">You said the last ferry leaves at nine.</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 128px; background: linear-gradient(transparent, rgba(0,0,0,0.6)); pointer-events: none"></div>
+<div style="position: absolute; left: 48px; right: 48px; top: 988px; color: #fff; font-size: 15px">
+<div data-e="seek" style="height: 24px; display: flex; align-items: center; cursor: pointer"><div style="position: relative; width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.35)"><div data-e="fill" style="position: absolute; left: 0; top: 0; height: 4px; width: 34%; border-radius: 2px; background: #fff"></div></div></div>
+<div style="display: flex; align-items: center; gap: 18px; height: 44px">
+<button aria-label="播放或暂停" onClick="{{togglePlay}}" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M5 3h3.500v14H5zM11.500 3H15v14h-3.500z" opacity="{{pauseO}}"></path><path d="M5 2.800v14.400L17 10z" opacity="{{playO}}"></path></svg></button>
+<span data-e="time" style="font-variant-numeric: tabular-nums">33:24 / 1:38:20</span>
+<span style="flex: 1"></span>
+<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5v5h3.2L11 17.5v-13L6.200 8.500zM14.300 8a4.200 4.200 0 0 1 0 6M16.800 5.500a7.800 7.800 0 0 1 0 11"></path></svg>
+<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h5v5M9 18H4v-5M18 4l-5.500 5.500M4 18l5.500-5.500"></path></svg>
+</div></div>
+
+<div data-e="mist" style="position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none"><div data-e="lens" aria-hidden="true" style="position: absolute; left: -64px; top: -64px; overflow: hidden"><div data-e="copy" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px"><img src="./assets/3279f2a0a130d85d0c1f7907be2f00d4.jpg" alt="" draggable="false" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: {{dayO}}; transition: opacity 0.4s; animation: pan 40s ease-in-out infinite alternate; animation-play-state: {{playState}}"><img src="./assets/cac633132a6d9f00838d2b29efdcd31d.jpg" alt="" draggable="false" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: {{nightO}}; transition: opacity 0.4s; animation: pan 40s ease-in-out infinite alternate; animation-play-state: {{playState}}"><div data-e="sub2" style="position: absolute; left: 260px; top: {{subY}}; width: 1400px; height: 64px; line-height: 64px; text-align: center; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 46px; font-weight: 500; color: #fff; -webkit-text-stroke: 6px rgba(0,0,0,0.8); paint-order: stroke fill; white-space: nowrap">You said the last ferry leaves at nine.</div><div style="position: absolute; left: 0; right: 0; bottom: 0; height: 128px; background: linear-gradient(transparent, rgba(0,0,0,0.6)); pointer-events: none"></div></div></div><div data-e="tint" style="position: absolute; inset: 0"></div><div data-e="sheenbox" style="position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s"><div class="sheen"></div></div></div>
+<div data-e="edge" style="position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none; border: 1px solid #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.45)"></div>
+<div data-e="guide" style="position: absolute; left: 959.5px; top: 0; width: 1px; height: 1080px; background: #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.4); opacity: 0; pointer-events: none; transition: opacity 0.12s"></div>
+
+<div data-e="frame" style="position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0">
+<div style="position: absolute; inset: 0; border-radius: inherit; border: 1.5px solid #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.5), inset 0 0 0 0.5px rgba(0,0,0,0.3); box-sizing: border-box"></div>
+<button data-h="m" aria-label="移动模糊条，可用方向键微调" onKeyDown="{{nudge}}" style="position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; cursor: grab; display: flex; align-items: center; justify-content: center; color: #fff">
+<svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: drop-shadow(0 0 1.5px rgba(0,0,0,0.75))"><path d="M13 3v20M3 13h20M10 6l3-3 3 3M10 20l3 3 3-3M6 10l-3 3 3 3M20 10l3 3-3 3"></path></svg></button>
+<div class="k" data-h="n" style="left: 20px; right: 20px; top: -10px; height: 20px; cursor: ns-resize"><i style="width: 28px; height: 6px"></i></div>
+<div class="k" data-h="s" style="left: 20px; right: 20px; bottom: -10px; height: 20px; cursor: ns-resize"><i style="width: 28px; height: 6px"></i></div>
+<div class="k" data-h="w" style="left: -10px; top: 14px; bottom: 14px; width: 20px; cursor: ew-resize"><i style="width: 6px; height: 28px"></i></div>
+<div class="k" data-h="e" style="right: -10px; top: 14px; bottom: 14px; width: 20px; cursor: ew-resize"><i style="width: 6px; height: 28px"></i></div>
+<div class="k" data-h="nw" style="left: -7px; top: -7px; width: 28px; height: 28px; cursor: nwse-resize"><i style="width: 10px; height: 10px"></i></div>
+<div class="k" data-h="ne" style="right: -7px; top: -7px; width: 28px; height: 28px; cursor: nesw-resize"><i style="width: 10px; height: 10px"></i></div>
+<div class="k" data-h="sw" style="left: -7px; bottom: -7px; width: 28px; height: 28px; cursor: nesw-resize"><i style="width: 10px; height: 10px"></i></div>
+<div class="k" data-h="se" style="right: -7px; bottom: -7px; width: 28px; height: 28px; cursor: nwse-resize"><i style="width: 10px; height: 10px"></i></div>
+</div>
+
+<div data-e="sel" style="position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; border-radius: 4px; box-shadow: 0 0 0 3000px rgba(0,0,0,0.32)"><div data-e="selline" style="position: absolute; inset: 0; border-radius: 4px; border: 1px solid #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.5); box-sizing: border-box; opacity: 0"></div></div>
+
+<div data-row="tools" style="position: absolute; left: 0; top: 0; display: flex; gap: 8px; pointer-events: none">
+<div class="g" data-cap="1"><button class="b t" onPointerDown="{{peekDown}}" onKeyDown="{{peekKey}}" onKeyUp="{{peekUp}}" data-on="{{peekOn}}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.800 10C3.700 6.700 6.600 5 10 5s6.300 1.700 8.200 5c-1.900 3.300-4.800 5-8.200 5s-6.300-1.700-8.200-5z"></path><circle cx="10" cy="10" r="2.600"></circle></svg><span>按住偷看</span></button></div>
+<div class="g" data-cap="1">
+<button class="b" data-tip="调整位置" aria-label="调整位置" onClick="{{adjust}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.500v15M2.500 10h15M7.800 4.700 10 2.500l2.200 2.200M7.800 15.300l2.200 2.200 2.200-2.200M4.700 7.800 2.500 10l2.200 2.200M15.300 7.800l2.200 2.200-2.200 2.200"></path></svg></button>
+<button class="b" data-tip="重新识别字幕" aria-label="重新识别字幕" onClick="{{rescan}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.500V5a2 2 0 0 1 2-2h1.500M13.500 3H15a2 2 0 0 1 2 2v1.500M17 13.500V15a2 2 0 0 1-2 2h-1.500M6.500 17H5a2 2 0 0 1-2-2v-1.500M6.500 8.200h7M6.500 11.800h4.500"></path></svg></button>
+<button class="b" data-tip="样式" aria-label="样式" data-e="stylebtn" data-on="{{popOn}}" onClick="{{togglePop}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.500 5h8.300M15.200 5h2.300M2.500 10h2.300M9.200 10h8.300M2.500 15h8.300M15.200 15h2.300"></path><circle cx="13" cy="5" r="2"></circle><circle cx="7" cy="10" r="2"></circle><circle cx="13" cy="15" r="2"></circle></svg></button></div>
+<div class="g" data-cap="1"><button class="b" data-tip="关闭" aria-label="关闭" onClick="{{close}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5.500 5.500l9 9M14.500 5.500l-9 9"></path></svg></button></div>
+</div>
+
+<div data-row="adjust" style="position: absolute; left: 0; top: 0; display: flex; gap: 8px; pointer-events: none">
+<div class="g" data-cap="1">
+<button class="b" data-tip="重新画框" aria-label="重新画框" onClick="{{draw}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" aria-hidden="true"><rect x="2.500" y="4.500" width="15" height="11" rx="2.500" stroke-dasharray="2.600 2.600"></rect></svg></button>
+<button class="b" data-tip="恢复默认位置" aria-label="恢复默认位置" onClick="{{reset}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.200 7.200A6.700 6.700 0 1 1 3.300 11M4 3.500v3.900h3.900"></path></svg></button></div>
+<div class="g" data-cap="1"><button class="b t p" onClick="{{done}}" style="padding: 0 16px">完成</button></div>
+</div>
+
+<div data-row="scan" role="status" style="position: absolute; left: 0; top: 0; display: flex; pointer-events: none"><div class="g" data-cap="1" style="padding: 0 16px 0 13px; gap: 9px">
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="animation: spin 0.9s linear infinite"><circle cx="8" cy="8" r="6" opacity=".22"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg><span style="white-space: nowrap">正在识别字幕…</span></div></div>
+
+<div data-row="ok" role="status" style="position: absolute; left: 0; top: 0; display: flex; pointer-events: none"><div class="g" data-cap="1" style="padding: 0 16px 0 12px; gap: 8px">
+<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500l3.300 3.300L14 5.500"></path></svg><span style="white-space: nowrap">已对准字幕</span></div></div>
+
+<div data-row="fail" role="status" style="position: absolute; left: 0; top: 0; display: flex; gap: 8px; pointer-events: none">
+<div class="g" data-cap="1" style="padding: 0 16px"><span style="white-space: nowrap">没找到字幕，等有人说话时再试</span></div>
+<div class="g" data-cap="1"><button class="b t" onClick="{{rescan}}" style="padding: 0 13px">再试一次</button><button class="b t" onClick="{{draw}}" style="padding: 0 13px">自己画框</button></div></div>
+
+<div data-row="draw" role="status" style="position: absolute; left: 0; top: 0; display: flex; gap: 8px; pointer-events: none">
+<div class="g" data-cap="1" style="padding: 0 16px"><span data-e="drawtip" style="white-space: nowrap">在字幕的位置拖出一块区域</span></div>
+<div class="g" data-cap="1"><button class="b t" onClick="{{cancelDraw}}" style="padding: 0 14px">取消</button></div></div>
+
+<div data-e="pop" class="g" style="position: absolute; left: 0; top: 0; width: 256px; height: 128px; padding: 14px 16px; border-radius: 22px; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 10px; pointer-events: none">
+<div style="display: flex; justify-content: space-between"><label for="lv">模糊强度</label><span style="font-variant-numeric: tabular-nums">{{level}}</span></div>
+<input id="lv" type="range" min="16" max="40" value="{{level}}" onInput="{{setLevel}}" onChange="{{setLevel}}" style="width: 100%; margin: 0; accent-color: #0a84ff">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 15px; background: var(--hov)">
+<sc-for list="{{tones}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="height: 26px; border-radius: 13px; background: {{t.bg}}">{{t.label}}</button></sc-for></div></div>
+
+<div data-e="chip" style="position: absolute; left: 0; top: 0; padding: 0 9px; height: 24px; line-height: 24px; border-radius: 12px; background: rgba(20,20,22,0.78); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.12s">1200 × 80</div>
+
+<div data-e="marks" style="position: absolute; inset: 0; pointer-events: none; opacity: {{marksO}}; transition: opacity 0.2s">
+<div class="mk" data-m="keep" style="border: 1.5px dashed #c4126b; border-radius: 30px"></div>
+<div class="mk" data-m="keep2" style="border: 1.5px dashed #c4126b; border-radius: 30px"></div>
+<div class="mk" data-m="gap" style="background: #ff3d9a"></div>
+<div class="mk" data-m="low" style="background: #ff3d9a"></div>
+<div class="mk ml" data-m="l1">1200 × 80，圆角 24</div>
+<div class="mk ml" data-m="l2">间距 10，工具栏高 44</div>
+<div class="mk ml" data-m="l3">距进度条 52</div>
+<div class="mk ml" data-m="l4">虚线：停留区，外扩 16，移出 0.5 秒后收起</div>
+</div>
+</div>
+
+<div style="position: absolute; left: 0; top: 1080px; width: 1920px; height: 176px; box-sizing: border-box; padding: 20px 40px; display: flex; flex-direction: column; justify-content: space-between; color: var(--txt)">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 56px">
+<div class="sg" role="group" aria-label="切换状态">
+<sc-for list="{{views}}" as="v" hint-placeholder-count="7"><button onClick="{{v.pick}}" aria-pressed="{{v.on}}">{{v.label}}</button></sc-for></div>
+<div style="display: flex; gap: 16px">
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="4"><div class="sg" role="group" aria-label="{{o.name}}"><sc-for list="{{o.items}}" as="i" hint-placeholder-count="2"><button onClick="{{i.pick}}" aria-pressed="{{i.on}}">{{i.label}}</button></sc-for></div></sc-for>
+</div></div>
+<div data-e="status" aria-live="polite" style="height: 56px; display: flex; align-items: center; font-size: 22px; color: var(--sub)">把鼠标停在模糊条上试试，快速划过不会唤出工具栏。</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"align":{"editor":"enum","options":["跟随鼠标","居中"],"default":"跟随鼠标","section":"工具栏"},"dwell":{"editor":"range","min":150,"max":900,"step":50,"unit":"ms","default":400,"section":"触发"},"$preview":{"width":1920,"height":1256}}'>
+class Component extends DCLogic {
+  state = { view: 'idle', scene: 'light', pos: 'bottom', slow: false, marks: false, level: 28, tone: 'auto', playing: true, pop: false, peek: false };
+  rootRef = (el) => { this.root = el; };
+
+  // ── 弹簧：与 SwiftUI .spring(duration:bounce:) 同一套参数，可随时打断并保留速度
+  mk(n, x) { this.sp[n] = { x, v: 0, t: x, d: 0.4, b: 0, w: 0 }; }
+  to(n, t, d, b, wait) { const s = this.sp[n]; s.d = d ?? s.d; s.b = b ?? s.b; if (wait) { s.n = t; s.w = wait; } else { s.t = t; s.w = 0; } this.wake(); }
+  set(n, x) { const s = this.sp[n]; s.x = s.t = x; s.v = 0; s.w = 0; this.wake(); }
+  wake() { if (!this.raf && this.sp) { this.last = 0; this.raf = requestAnimationFrame(this.tick); } }
+  tick = (now) => {
+    const k = this.state.slow ? 4 : 1; let dt = this.last ? Math.max(0, Math.min(0.04, (now - this.last) / 1000)) / k : 0.001; this.last = now;
+    let live = false;
+    for (const n in this.sp) {
+      const s = this.sp[n];
+      if (s.w > 0) { s.w -= dt; live = true; if (s.w <= 0) { s.w = 0; s.t = s.n; } }
+      if (this.rm) { s.x = s.t; s.v = 0; continue; }
+      if (s.x === s.t && !s.v) continue;
+      const w = 2 * Math.PI / s.d, K = w * w, C = 2 * w * (1 - s.b), m = Math.max(1, Math.ceil(dt / 0.002)), h = dt / m;
+      for (let i = 0; i < m; i++) { s.v += (K * (s.t - s.x) - C * s.v) * h; s.x += s.v * h; }
+      if (Math.abs(s.x - s.t) < 0.0015 && Math.abs(s.v) < 0.02) { s.x = s.t; s.v = 0; } else live = true;
+    }
+    this.paint(); this.raf = live ? requestAnimationFrame(this.tick) : 0;
+  };
+
+  componentDidMount() {
+    const q = (n) => this.root.querySelector('[data-e="' + n + '"]'); this.e = {};
+    for (const n of ['stage', 'sub', 'seek', 'fill', 'time', 'mist', 'lens', 'copy', 'sub2', 'tint', 'sheenbox', 'edge', 'guide', 'frame', 'sel', 'selline', 'pop', 'chip', 'status', 'stylebtn', 'drawtip']) this.e[n] = q(n);
+    this.m = {}; this.root.querySelectorAll('[data-m]').forEach((el) => { this.m[el.dataset.m] = el; });
+    this.rows = {}; this.sp = {};
+    this.root.querySelectorAll('[data-row]').forEach((el) => { const n = el.dataset.row, caps = [...el.querySelectorAll('[data-cap]')]; this.rows[n] = { el, caps, dx: 0, side: 'above' }; caps.forEach((c, i) => this.mk('c_' + n + i, 0)); });
+    const h = this.home(); for (const a of 'xywh') this.mk(a, h[a]);
+    this.mk('r', 24); this.mk('blur', this.state.level); this.mk('tint', 1); this.mk('edge', 0); this.mk('frame', 0); this.mk('dim', 0); this.mk('line', 0); this.mk('pd', 1); this.mk('pop', 0);
+    this.mode = 'idle'; this.tm = {}; this.secs = 2004;
+    const mq = matchMedia('(prefers-reduced-motion: reduce)'); this.mq = mq; this.onMq = () => { this.rm = mq.matches; if (this.rm) this.setState({ playing: false }); }; this.onMq(); mq.addEventListener('change', this.onMq);
+    const st = this.e.stage; this.ls = [[st, 'pointermove', this.move], [st, 'pointerdown', this.down], [st, 'pointerleave', this.leave], [st, 'dragstart', (e) => e.preventDefault()], [window, 'pointerup', this.up], [window, 'pointercancel', this.up], [window, 'blur', this.up]];
+    this.ls.forEach(([o, t, f]) => o.addEventListener(t, f));
+    this.iv = setInterval(this.play, 250); this.wake(); this.retarget();
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); clearInterval(this.iv); this.clear(); (this.ls || []).forEach(([o, t, f]) => o.removeEventListener(t, f)); this.mq && this.mq.removeEventListener('change', this.onMq); }
+  componentDidUpdate() { this.wake(); }
+
+  // ── 视频
+  lines = ['You said the last ferry leaves at nine.', "It does. We've still got twenty minutes.", 'You always say that, and then we run.', 'Running is half the fun.', "Fine. But this time you're carrying the bag."];
+  play = () => { if (!this.state.playing) return; this.secs += 0.25; const f = (n) => String(Math.floor(n)).padStart(2, '0'), s = this.secs; this.e.fill.style.width = (s / 59) + '%'; this.e.time.textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + f(s % 3600 / 60) + ':' + f(s % 60) + ' / 1:38:20'; const l = this.lines[Math.floor(s / 3.5) % this.lines.length]; if (l !== this.line) { this.line = l; this.e.sub.textContent = l; this.e.sub2.textContent = l; } };
+  say(t) { if (this.e.status.textContent !== t) this.e.status.textContent = t; }
+  after(n, ms, f, real) { clearTimeout(this.tm[n]); this.tm[n] = setTimeout(() => { this.tm[n] = 0; f(); }, ms * (this.state.slow && !real ? 4 : 1)); }
+  stop(...n) { n.forEach((i) => { clearTimeout(this.tm[i]); this.tm[i] = 0; }); }
+  clear() { for (const n in this.tm || {}) this.stop(n); }
+
+  // ── 状态机
+  home() { return this.state.pos === 'top' ? { x: 360, y: 28, w: 1200, h: 80 } : { x: 360, y: 868, w: 1200, h: 80 }; }
+  bar(t) { const g = (a) => t ? this.sp[a].t : this.sp[a].x; return { x: g('x'), y: g('y'), w: g('w'), h: g('h') }; }
+  moveBar(b, d = 0.5, o = 0.14) { for (const a of 'xywh') this.to(a, b[a], d, o); this.to('r', Math.min(24, b.h / 2), d, 0); }
+  go(mode, o = {}) {
+    this.clear(); this.mode = mode; this.pin = !!o.pin; this.peek = !!o.peek; this.drag = null; this.blocked = false; this.parked = false; this.anchor = null; this.hint = 0;
+    if (o.cx !== undefined) this.cx = o.cx;
+    const view = o.peek ? 'peek' : { idle: 'idle', tools: 'tools', adjust: 'adjust', draw: 'draw', scan: 'scan', ok: 'scan', fail: 'fail' }[mode] || '';
+    this.setState({ view, pop: false, peek: this.peek }); this.pop = false;
+    if (this.rows[mode]) this.place(mode);
+    this.say({ idle: '平时只有一条模糊。鼠标点击会穿过它，落在下面的视频上。', tools: this.peek ? '按住期间模糊散开，松手就合上。' : '工具栏贴着模糊条。鼠标移开 0.5 秒后收回。', adjust: '拖中间移动，拖白色手柄缩放；模糊会减弱，看得见字幕位置但读不出内容。', draw: '在画面上拖出一块区域，松手后它直接变成模糊条。', scan: '识别时字幕一直盖着，只有一道光从模糊条上扫过。', ok: '识别完成，模糊条滑到字幕的位置。', fail: '原来的模糊条保留不动。实际使用时，提示 6 秒后自动收起。', closed: '已关闭。点“平时”重新打开。' }[mode]);
+    this.retarget();
+  }
+  place(n) {
+    const row = this.rows[n], w = row.el.offsetWidth, b = this.bar(true), lim = (v, a, z) => Math.max(a, Math.min(z, v));
+    if (n === 'draw') { row.side = 'above'; row.fx = 960 - w / 2; row.fy = 48; return; }
+    let c = (this.props.align ?? '跟随鼠标') === '居中' || this.cx == null ? b.x + b.w / 2 : this.cx;
+    let x = b.w > w ? lim(c - w / 2, b.x, b.x + b.w - w) : b.x + b.w / 2 - w / 2;
+    x = lim(x, 12, 1908 - w); row.dx = x - (b.x + b.w / 2);
+    row.side = b.y - 54 >= 12 ? 'above' : b.y + b.h + 54 <= 984 ? 'below' : 'inside'; row.el.dataset.side = row.side;
+  }
+  retarget() {
+    const m = this.mode, L = this.state.level, off = m === 'closed' || m === 'draw' || this.peek;
+    const t = this.peek ? [0.2, 0] : m === 'adjust' ? [0.3, 0] : [0.34, 0];
+    this.to('blur', off ? 0 : m === 'adjust' ? 14 : L, ...t); this.to('tint', off ? 0 : m === 'adjust' ? 0.4 : 1, ...t);
+    this.to('frame', m === 'adjust' ? 1 : 0, m === 'adjust' ? 0.32 : 0.2, 0);
+    this.to('dim', m === 'draw' ? 1 : 0, 0.3, 0); if (m !== 'draw') this.to('line', 0, 0.3, 0);
+    this.to('edge', m === 'tools' && !this.peek ? 0.3 : m === 'idle' && this.hint ? 0.45 : 0, 0.3, 0);
+    this.to('pd', this.peek ? 0.35 : 1, 0.2, 0);
+    this.to('pop', this.pop && m === 'tools' ? 1 : 0, this.pop ? 0.36 : 0.22, this.pop ? 0.16 : 0);
+    this.e.sheenbox.style.opacity = m === 'scan' ? 1 : 0;
+    const swap = Object.keys(this.rows).some((n) => n !== m && this.rows[n].on);
+    for (const n in this.rows) { const r = this.rows[n], on = n === m && !(this.drag && this.drag.live); r.on = on; r.caps.forEach((c, i) => { this.to('c_' + n + i, on ? 1 : 0, on ? 0.42 : 0.26, on ? 0.2 : 0, on ? (swap ? 0.07 : 0) + i * 0.025 : 0); c.style.pointerEvents = on ? 'auto' : 'none'; }); }
+    this.e.pop.style.pointerEvents = this.pop && m === 'tools' ? 'auto' : 'none';
+    this.e.frame.querySelectorAll('[data-h]').forEach((h) => { h.style.pointerEvents = m === 'adjust' ? 'auto' : 'none'; h.tabIndex = m === 'adjust' && h.dataset.h === 'm' ? 0 : -1; });
+    this.e.stage.style.cursor = m === 'draw' ? 'crosshair' : 'default';
+  }
+  scan(hold) { this.go('scan', { pin: hold }); if (!hold) this.after('scan', 2400, () => { this.moveBar(this.home()); this.go('ok'); this.after('ok', 1300, () => this.go('idle')); }); }
+
+  // ── 鼠标
+  pos(e) { const r = this.e.stage.getBoundingClientRect(); return { x: (e.clientX - r.left) * 1920 / r.width, y: (e.clientY - r.top) * 1080 / r.height }; }
+  hit(p, b, o = 0) { return p.x >= b.x - o && p.x <= b.x + b.w + o && p.y >= b.y - o && p.y <= b.y + b.h + o; }
+  rowRect(n) { const r = this.rows[n]; return { x: r.X || 0, y: r.Y || 0, w: r.el.offsetWidth, h: 44 }; }
+  move = (e) => {
+    const p = this.pos(e); this.p = p;
+    if (this.mode === 'draw') { if (this.drag) this.drawTo(p); return; }
+    if (this.drag) { this.dragTo(p); return; }
+    this.hover(p, e.target);
+  };
+  leave = () => { if (!this.drag) this.hover({ x: -999, y: -999 }, null); };
+  hover(p, el) {
+    const inBar = this.hit(p, this.bar());
+    if (this.mode === 'idle') {
+      if (!inBar) { if (this.anchor || this.blocked || this.parked) { this.stop('hint', 'dwell'); this.anchor = null; this.blocked = this.parked = false; if (this.hint) { this.hint = 0; this.retarget(); } this.say('划过模糊条，没有停留，工具栏不出现。'); } return; }
+      if (this.blocked) return;
+      const far = !this.anchor || Math.hypot(p.x - this.anchor.x, p.y - this.anchor.y) > 24;
+      if (this.parked && !far) return;
+      if (far) {
+        this.parked = false; this.anchor = p; if (this.hint) { this.hint = 0; this.retarget(); }
+        const D = this.props.dwell ?? 400;
+        this.after('hint', D * 0.45, () => { this.hint = 1; this.retarget(); }, true);
+        this.after('dwell', D, () => { this.go('tools', { cx: this.p.x }); this.parkSoon(); }, true);
+      }
+    } else if (this.mode === 'tools' && !this.peek) {
+      const over = this.hit(p, this.rowRect('tools'), 16) || (this.pop && el && this.e.pop.contains(el)) || (this.pop && this.popR && this.hit(p, this.popR, 16));
+      if (over || this.hit(p, this.bar(), 16)) {
+        this.pin = false; this.stop('hide', 'park');
+        if (!over) this.parkSoon();
+      } else if (!this.pin && !this.tm.hide) { this.stop('park'); this.after('hide', 500, () => this.go('idle'), true); }
+    }
+  }
+  parkSoon() { this.after('park', 3000, () => { this.go('idle'); this.parked = true; this.anchor = this.p; this.say('鼠标停着不动 3 秒，工具栏自己收起，不会一直挡着画面。'); }, true); }
+  down = (e) => {
+    if (e.button) return; const p = this.pos(e); this.p = p;
+    if (this.mode === 'draw') { if (e.target.closest('.g')) return; this.drag = { p0: p }; try { this.e.stage.setPointerCapture(e.pointerId); } catch (_) {} this.drawTo(p); return; }
+    const h = e.target.closest('[data-h]');
+    if (this.mode === 'adjust' && h) { this.drag = { h: h.dataset.h, p0: p, b0: this.bar() }; try { this.e.stage.setPointerCapture(e.pointerId); } catch (_) {} return; }
+    if (e.target.closest('button,.g,input')) return;
+    if (this.e.seek.contains(e.target)) { this.secs = Math.max(0, Math.min(5899, (p.x - 48) / 1824 * 5900)); this.e.fill.style.width = this.secs / 59 + '%'; this.say('进度条没有被挡住，照常可以拖。'); return; }
+    if (this.mode === 'adjust') { this.go('idle'); return; }
+    if (this.pop) { this.togglePop(); return; }
+    const inBar = this.hit(p, this.bar()) && this.mode !== 'closed', was = this.state.playing; this.setState({ playing: !was });
+    if (inBar && this.mode === 'idle') { this.stop('hint', 'dwell'); this.blocked = true; this.hint = 0; this.retarget(); }
+    if (inBar) this.say((was ? '点击穿过模糊条，视频暂停了。' : '点击穿过模糊条，视频继续播放。') + (this.mode === 'idle' ? '这次停留不再唤出工具栏，移出再进来才重新计时。' : ''));
+  };
+  up = () => {
+    if (this.peek && this.held) { this.held = false; this.peekSet(false); return; }
+    const d = this.drag; if (!d) return; this.drag = null; this.e.chip.style.opacity = 0; this.e.guide.style.opacity = 0;
+    if (this.mode === 'draw') {
+      const s = d.r; if (!s || s.w < 80 || s.h < 24) { this.to('line', 0, 0.2, 0); this.e.drawtip.textContent = '区域太小了，再拖大一点'; this.place('draw'); return; }
+      for (const a of 'xywh') this.set(a, s[a]); this.set('r', 4); this.set('blur', 0); this.set('tint', 0); this.cx = null;
+      this.go('idle'); this.to('blur', this.state.level, 0.45, 0); this.to('tint', 1, 0.45, 0); this.to('r', Math.min(24, s.h / 2), 0.45, 0.2); this.say('选区直接变成模糊条，圆角从 4 长到 24。'); return;
+    }
+    if (this.mode === 'adjust') { const b = this.bar(); b.w = Math.min(b.w, 1920); b.x = Math.max(0, Math.min(1920 - b.w, b.x)); b.y = Math.max(0, Math.min(1080 - b.h, b.y)); this.moveBar(b, 0.4, 0.18); this.cx = null; this.place('adjust'); this.retarget(); }
+  };
+  rubber(v, a, z) { return v < a ? a + (v - a) * 0.25 : v > z ? z + (v - z) * 0.25 : v; }
+  dragTo(p) {
+    const d = this.drag, dx = p.x - d.p0.x, dy = p.y - d.p0.y, o = d.b0, b = { ...o };
+    if (!d.live) { if (Math.hypot(dx, dy) < 3) return; d.live = true; this.retarget(); }
+    let snap = false;
+    if (d.h === 'm') { b.x = o.x + dx; if (Math.abs(b.x + b.w / 2 - 960) < 8) { b.x = 960 - b.w / 2; snap = true; } b.x = this.rubber(b.x, 0, 1920 - b.w); b.y = this.rubber(o.y + dy, 0, 1080 - b.h); }
+    else {
+      if (d.h.includes('e')) b.w = Math.max(160, Math.min(1920 - o.x, o.w + dx)); if (d.h.includes('s')) b.h = Math.max(36, Math.min(1080 - o.y, o.h + dy));
+      if (d.h.includes('w')) { b.w = Math.max(160, Math.min(o.x + o.w, o.w - dx)); b.x = o.x + o.w - b.w; } if (d.h.includes('n')) { b.h = Math.max(36, Math.min(o.y + o.h, o.h - dy)); b.y = o.y + o.h - b.h; }
+    }
+    for (const a of 'xywh') this.set(a, b[a]); this.set('r', Math.min(24, b.h / 2));
+    this.e.guide.style.opacity = snap ? 0.9 : 0; this.chip(b, p.x + 18, p.y + 22);
+  }
+  drawTo(p) { const o = this.drag.p0, r = { x: Math.min(o.x, p.x), y: Math.min(o.y, p.y), w: Math.abs(p.x - o.x), h: Math.abs(p.y - o.y) }; this.drag.r = r; this.selR = r; this.set('line', 1); if (r.w > 4) this.chip(r, p.x + 14, p.y + 16); this.wake(); }
+  chip(b, x, y) { const c = this.e.chip; c.textContent = Math.round(b.w) + ' × ' + Math.round(b.h); c.style.transform = 'translate(' + Math.min(1810, x) + 'px,' + Math.min(1044, y) + 'px)'; c.style.opacity = 1; }
+  peekSet(on) { if (this.mode !== 'tools') return; if (on && this.pop) { this.pop = false; this.setState({ pop: false }); } this.peek = on; this.stop('hide', 'park'); this.setState({ peek: on, view: on ? 'peek' : 'tools' }); this.say(on ? '按住期间模糊散开，0.2 秒露出字幕。' : '松手，0.34 秒合上。'); this.retarget(); if (!on && this.p) this.hover(this.p, null); }
+  togglePop = () => { this.pop = !this.pop; this.setState({ pop: this.pop }); this.retarget(); };
+
+  // ── 绘制
+  paint() {
+    const s = this.sp, e = this.e, b = this.bar(), dark = this.state.tone === 'auto' ? this.state.scene === 'dark' : this.state.tone === 'dark';
+    const box = (el, q = b) => { el.style.transform = 'translate(' + q.x + 'px,' + q.y + 'px)'; el.style.width = Math.max(0, q.w) + 'px'; el.style.height = Math.max(0, q.h) + 'px'; };
+    const cl = (v) => Math.max(0, Math.min(1, v)), bl = Math.max(0, s.blur.x), r = Math.max(0, Math.min(s.r.x, b.h / 2));
+    for (const n of ['mist', 'edge', 'frame']) { box(e[n]); e[n].style.borderRadius = r + 'px'; }
+    e.lens.style.visibility = bl < 0.2 ? 'hidden' : 'visible'; e.lens.style.width = b.w + 128 + 'px'; e.lens.style.height = b.h + 128 + 'px'; e.lens.style.filter = 'blur(' + bl.toFixed(2) + 'px) saturate(1.15)'; e.copy.style.transform = 'translate(' + (64 - b.x) + 'px,' + (64 - b.y) + 'px)';
+    e.tint.style.background = dark ? 'rgba(18,18,22,.34)' : 'rgba(255,255,255,.26)'; e.tint.style.opacity = cl(s.tint.x);
+    e.edge.style.opacity = cl(s.edge.x); e.frame.style.opacity = cl(s.frame.x); e.frame.style.visibility = s.frame.x < 0.01 ? 'hidden' : 'visible';
+    box(e.sel, this.selR || { x: 960, y: 540, w: 0, h: 0 }); e.sel.style.opacity = cl(s.dim.x); e.sel.style.visibility = s.dim.x < 0.01 ? 'hidden' : 'visible'; e.selline.style.opacity = cl(s.line.x);
+    for (const n in this.rows) {
+      const w = this.rows[n], up = w.side === 'above' ? 1 : w.side === 'below' ? -1 : 0; let vis = false;
+      w.X = n === 'draw' ? w.fx || 0 : b.x + b.w / 2 + w.dx; w.Y = n === 'draw' ? w.fy || 48 : up > 0 ? b.y - 54 : up < 0 ? b.y + b.h + 10 : b.y + 8;
+      w.el.style.transform = 'translate(' + w.X + 'px,' + w.Y + 'px)'; const W = w.el.offsetWidth;
+      w.caps.forEach((c, i) => { const p = s['c_' + n + i].x, mid = c.offsetLeft + c.offsetWidth / 2 - W / 2; c.style.transform = 'translate(' + (-(1 - p) * mid * 0.35) + 'px,' + (1 - p) * (n === 'draw' ? -24 : up * 24) + 'px) scale(' + (0.9 + 0.1 * p) + ')'; c.style.setProperty('--o', cl(p * 1.25 - 0.1) * (n === 'tools' && i ? s.pd.x : 1)); if (p > 0.02) vis = true; });
+      w.el.style.visibility = vis ? 'visible' : 'hidden';
+    }
+    const T = this.rows.tools, sb = e.stylebtn, cx = T.X + sb.offsetLeft + (sb.offsetParent === T.el ? 0 : sb.offsetParent.offsetLeft) + 18, p = s.pop.x, dn = T.side !== 'above', px = Math.max(12, Math.min(1652, cx - 128)), py = dn ? T.Y + 54 : T.Y - 138;
+    this.popR = { x: px, y: py, w: 256, h: 128 }; e.pop.style.transformOrigin = (cx - px) + 'px ' + (dn ? '0' : '100%'); e.pop.style.transform = 'translate(' + px + 'px,' + (py + (1 - p) * (dn ? -10 : 10)) + 'px) scale(' + (0.6 + 0.4 * p) + ')'; e.pop.style.setProperty('--o', cl(p * 1.3 - 0.1)); e.pop.style.visibility = p < 0.02 ? 'hidden' : 'visible';
+    if (this.state.marks) {
+      const M = this.m, at = (el, x, y) => { el.style.transform = 'translate(' + x + 'px,' + y + 'px)'; }, on = this.mode === 'tools', tr = this.rowRect('tools'), low = Math.round(998 - b.y - b.h), side = T.side;
+      box(M.keep, { x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }); box(M.keep2, { x: tr.x - 16, y: tr.y - 16, w: tr.w + 32, h: 76 }); M.keep2.style.opacity = on ? 1 : 0;
+      box(M.gap, { x: tr.x + tr.w / 2 - 1, y: side === 'above' ? b.y - 10 : b.y + b.h, w: 2, h: 10 }); M.gap.style.opacity = on && side !== 'inside' ? 1 : 0; M.l2.style.opacity = on && side !== 'inside' ? 1 : 0; at(M.l2, tr.x + tr.w + 28, tr.y + 9);
+      box(M.low, { x: b.x + 120, y: b.y + b.h, w: 2, h: Math.max(0, low) }); M.low.style.opacity = M.l3.style.opacity = low > 24 && low < 200 ? 1 : 0; at(M.l3, b.x + 130, b.y + b.h + low / 2 - 13); M.l3.textContent = '距进度条 ' + low;
+      M.l1.textContent = Math.round(b.w) + ' × ' + Math.round(b.h) + '，圆角 ' + Math.round(r); at(M.l1, b.x + 12, b.y + 8); at(M.l4, b.x + b.w - 12 - M.l4.offsetWidth, b.y + 8);
+    }
+  }
+
+  renderVals() {
+    const s = this.state, cen = () => { this.cx = null; };
+    const act = { idle: () => this.go('idle'), tools: () => { cen(); this.go('tools', { pin: true }); }, adjust: () => { cen(); this.go('adjust'); }, peek: () => { cen(); this.go('tools', { pin: true, peek: true }); }, draw: () => this.startDraw(), scan: () => { cen(); this.scan(true); }, fail: () => { cen(); this.go('fail', { pin: true }); } };
+    const seg = (name, key, items) => ({ name, items: items.map(([label, val, f]) => ({ label, on: s[key] === val, pick: () => this.setState({ [key]: val }, f) })) });
+    const mv = () => { this.moveBar(this.home()); this.cx = null; this.go('tools', { pin: true }); this.say(this.state.pos === 'top' ? '上方放不下时，工具栏改从模糊条下方滑出。' : '默认在上方，避开播放器的进度条。'); };
+    return {
+      rootRef: this.rootRef, scene: s.scene, slowAttr: s.slow ? '1' : '0', dayO: s.scene === 'light' ? 1 : 0, nightO: s.scene === 'dark' ? 1 : 0, playState: s.playing ? 'running' : 'paused', subY: s.pos === 'top' ? '36px' : '876px', marksO: s.marks ? 1 : 0,
+      pauseO: s.playing ? 1 : 0, playO: s.playing ? 0 : 1, togglePlay: () => this.setState({ playing: !s.playing }),
+      views: [['idle', '平时'], ['tools', '悬停'], ['adjust', '调整'], ['peek', '偷看'], ['draw', '画框'], ['scan', '识别中'], ['fail', '没找到']].map(([id, label]) => ({ label, on: s.view === id, pick: act[id] })),
+      opts: [seg('画面明暗', 'scene', [['亮', 'light'], ['暗', 'dark']]), seg('模糊条位置', 'pos', [['底部', 'bottom', mv], ['顶部', 'top', mv]]), seg('动画速度', 'slow', [['1×', false], ['¼×', true]]), seg('标注', 'marks', [['无标注', false], ['标注', true]])],
+      peekOn: s.peek ? '1' : '0', peekDown: (e) => { if (e.button) return; this.pin = false; this.held = true; this.peekSet(true); }, peekKey: (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); this.pin = true; this.peekSet(true); } }, peekUp: (e) => { if (e.key === ' ' || e.key === 'Enter') this.peekSet(false); },
+      adjust: () => this.go('adjust'), rescan: () => this.scan(false), togglePop: this.togglePop, popOn: s.pop ? '1' : '0', close: () => this.go('closed'), draw: () => this.startDraw(), cancelDraw: () => this.go('idle'), done: () => this.go('idle'),
+      reset: () => { this.moveBar(this.home()); this.cx = null; this.place('adjust'); },
+      nudge: (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return; e.preventDefault(); const k = e.shiftKey ? 10 : 1, b = this.bar(true); this.set('x', Math.max(0, Math.min(1920 - b.w, b.x + d[0] * k))); this.set('y', Math.max(0, Math.min(1080 - b.h, b.y + d[1] * k))); },
+      level: s.level, setLevel: (e) => { const v = +e.target.value; this.setState({ level: v }); this.to('blur', v, 0.2, 0); },
+      tones: [['auto', '自动'], ['light', '浅'], ['dark', '深']].map(([id, label]) => ({ label, on: s.tone === id, bg: s.tone === id ? 'var(--on)' : 'transparent', pick: () => this.setState({ tone: id }) })),
+    };
+  }
+  startDraw() { this.selR = null; this.e.drawtip.textContent = '在字幕的位置拖出一块区域'; this.go('draw'); }
+}
+</script>
+</body>
+</html>
