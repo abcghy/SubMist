@@ -51,9 +51,8 @@ public enum WebsiteRead: Sendable {
   }
 
   /// A front-tab query is only meaningful for the same window before and after the request.
-  public func canRestore(requested: Int?, owner: Int, tracked: Int?, onScreen: [WindowSnapshot]) -> Bool {
-    guard let requested, requested == PlayerTracker.frontBrowserPlayer(owner: owner, in: onScreen)?.id else { return false }
-    if let tracked, tracked != requested, onScreen.contains(where: { $0.id == tracked }) { return false }
+  public func canRestore(requested: Int?, front: Int?, tracked: Int?) -> Bool {
+    guard let requested, requested == front, tracked == nil || tracked == requested else { return false }
     if case .failed = self { return tracked == nil }
     return true
   }

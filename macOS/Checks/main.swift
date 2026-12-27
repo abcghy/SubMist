@@ -294,25 +294,28 @@ setbuf(stdout, nil)
     spin(3)
   }
 
-  let originalID = video.lastPlayerID
-  func siblingHasBlur(_ domain: WebsiteDomain?) -> Bool {
-    guard let live = manager.blurs.first, let sibling = stand.window else { return false }
-    return sibling.id != originalID && live.lastPlayerID == sibling.id && live.domain == domain && live.panel.isVisible
+  guard let original = manager.blurs.first else {
+    check(false, "video blur present before minimising")
+    return
   }
-  let second = WebsiteDomain("second.example.com")
-  state.withLock { $0.site = second }
+  let originalID = original.lastPlayerID
   stand.send("minimise")
   stand.send("sibling")
-  check(wait(4) { siblingHasBlur(second) } != nil, "minimising video restores the sibling's site")
+  check(
+    wait(3) {
+      guard let sibling = stand.window else { return false }
+      return sibling.id != originalID && !original.panel.isVisible
+    } != nil,
+    "minimising video hides its blur")
+  state.withLock { $0.site = WebsiteDomain("second.example.com") }
+  check(poll() && manager.blurs.first === original, "sibling site keeps the minimised video's blur attached")
+  state.withLock { $0.site = site.domain }
   stand.send("restore")
   stand.send("front")
   check(wait(3) { stand.window?.id == originalID } != nil, "original window restored")
-  spin(0.5)
-  manager.add(box)
-  check(manager.blurs.first?.lastPlayerID == originalID && manager.blurs.first?.domain == second, "redraw on original window")
-  stand.send("close")
-  stand.send("sibling")
-  check(wait(4) { siblingHasBlur(second) } != nil, "closing video reattaches even the same site to the sibling")
+  check(
+    wait(0.25) { manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible } != nil,
+    "restored video is covered before the next browser poll")
   state.withLock { $0.allowed = false }
   check(
     wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
