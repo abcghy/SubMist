@@ -26,8 +26,9 @@ setbuf(stdout, nil)
 }
 @MainActor final class Stand {
   let process = Process(), input = Pipe()
-  init(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ title: String) {
-    process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("player")
+  init(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ title: String, bundled: Bool = false) {
+    process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent(
+      bundled ? "ProfilePlayer.app/Contents/MacOS/player" : "player")
     process.arguments = ["\(x)", "\(y)", "\(w)", "\(h)", title]
     process.standardInput = input
     try! process.run()
@@ -54,6 +55,59 @@ setbuf(stdout, nil)
 }
 @MainActor func near(_ a: Rect, _ b: Rect) -> Bool {
   abs(a.x - b.x) < 1.5 && abs(a.y - b.y) < 1.5 && abs(a.width - b.width) < 1.5 && abs(a.height - b.height) < 1.5
+}
+
+@MainActor func checkProfiles(defaults: UserDefaults) {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let file = ProfileFile(url: directory.appending(path: "profiles.json"))
+  let id = "org.submist.checks.player"
+  let stand = Stand(100, 120, 700, 420, "profile", bundled: true)
+  defer { stand.process.terminate() }
+  spin(0.5)
+  guard let frame = stand.window?.frame else {
+    check(false, "profile player opened")
+    return
+  }
+  let area: RelativeArea
+  do {
+    let original = BlurManager(defaults: defaults, profileFile: file)
+    defer { original.unregisterHotKeys() }
+    original.add(Rect(x: frame.x + 80, y: frame.y + 280, width: 520, height: 65))
+    guard let live = original.blurs.first, live.bundleIdentifier == id else {
+      check(false, "profile player has a stable bundle identifier")
+      return
+    }
+    live.style = .gaussian
+    live.strength = .strong
+    live.resetToDefaultPosition()
+    check((try? file.load()[id]?.area) == live.area, "reset saves the default position")
+    live.nudge(dx: 12, dy: -14)
+    area = live.area
+    original.isEnabled = false
+  }
+
+  let other = Stand(350, 200, 400, 300, "chat")
+  defer { other.process.terminate() }
+  func activate(_ target: Stand) -> Bool {
+    target.send("front")
+    return wait(2) { NSWorkspace.shared.frontmostApplication?.processIdentifier == target.process.processIdentifier } != nil
+  }
+  check(activate(other), "switch to unrelated app")
+  let restored = BlurManager(defaults: defaults, profileFile: file)
+  defer { restored.unregisterHotKeys() }
+  check(restored.blurs.isEmpty && restored.profiles[id]?.area == area, "history loads without covering other apps")
+  check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
+  guard let live = restored.blurs.first else { return }
+  check(live.area == area && live.style == .gaussian && live.strength == .strong, "restores adjusted area and independent appearance")
+  restored.setShown(false, for: live)
+  check(activate(other) && activate(stand), "switch away and back while hidden")
+  spin(0.3)
+  check(!live.panel.isVisible && restored.blurs.count == 1 && (try? file.load()[id]?.isEnabled) == false, "hidden profile stays hidden")
+  restored.editProfile(id) { $0.isEnabled = true }
+  check(live.panel.isVisible, "enabling a saved profile shows its blur")
+  restored.deleteProfile(id)
+  check(restored.blurs.isEmpty && !live.panel.isVisible && (try? file.load().apps.isEmpty) == true, "deletion removes live and saved blur")
 }
 
 @MainActor func runChecks() {
@@ -444,7 +498,7 @@ setbuf(stdout, nil)
   check(wait(1.2) { panel.peekVisibility == 1 && covered() } != nil, "blur closes after watchdog ends peek")
 
   for style in [BlurStyle.glass, .gaussian, .solid] {
-    manager.style = style
+    blur.style = style
     spin(0.2)
     manager.beginPeek(source: .hotKey)
     check(manager.isPeeking, "peeking (\(style.rawValue)) sets isPeeking")
@@ -455,7 +509,7 @@ setbuf(stdout, nil)
       wait(1.2) { panel.peekVisibility == 1 && covered() } != nil, "ending peek (\(style.rawValue)) restores the blur",
       "\(panel.peekVisibility)")
   }
-  manager.style = .glass
+  blur.style = .glass
   spin(0.2)
 
   // Interrupting peek mid-flight reverses cleanly back to full blur
@@ -577,6 +631,10 @@ setbuf(stdout, nil)
   manager.beginPeek(source: .hotKey)
   player.process.terminate()
   check(wait(3) { manager.blurs.isEmpty && !manager.isPeeking } != nil, "is removed and clears peek when the app quits")
+
+  report = {}
+  manager.unregisterHotKeys()
+  checkProfiles(defaults: defaults)
 
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)

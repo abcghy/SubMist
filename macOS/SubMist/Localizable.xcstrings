@@ -91,6 +91,16 @@
         }
       }
     },
+    "App settings could not be saved. Changes are temporary.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存软件配置，更改仅本次运行有效。"
+          }
+        }
+      }
+    },
     "Approval is required in System Settings → Login Items.": {
       "localizations": {
         "zh-Hans": {
@@ -257,6 +267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法更新开机启动设置。请将 SubMist 移至“应用程序”文件夹，或在系统设置中管理。"
+          }
+        }
+      }
+    },
+    "Default Style for New Apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新软件的默认样式"
           }
         }
       }
@@ -1027,6 +1047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "SubMist 会遮住字幕，帮你专注练听力。"
+          }
+        }
+      }
+    },
+    "This Session Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅本次运行有效"
           }
         }
       }

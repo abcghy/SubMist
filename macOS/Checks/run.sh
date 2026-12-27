@@ -20,6 +20,17 @@ swiftc -target "$target" -swift-version 5 macOS/Checks/player.swift -o "$out/pla
 build $app "$out/legibility-src/main.swift" -o "$out/legibility" & b=$!
 build $app macOS/Checks/main.swift -o "$out/checks" & c=$!
 wait $a; wait $b; wait $c
+# A standalone executable has no stable bundle ID for profile restoration.
+bundle="$out/ProfilePlayer.app/Contents"
+mkdir -p "$bundle/MacOS"
+cp "$out/player" "$bundle/MacOS/player"
+cat > "$bundle/Info.plist" <<'PLIST'
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.submist.checks.player</string>
+<key>CFBundleExecutable</key><string>player</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
 "$out/legibility" "$out/legibility.png" "$@"
 echo "look at $out/legibility.png as well"
 "$out/checks"
