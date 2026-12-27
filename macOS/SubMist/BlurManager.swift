@@ -57,6 +57,7 @@ final class BlurManager {
   }
 
   @ObservationIgnored let picker = AreaPicker()
+  @ObservationIgnored let screenCapture: ScreenCapturePermission
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)?
   @ObservationIgnored private var hotKeys: HotKeys?
@@ -67,9 +68,11 @@ final class BlurManager {
   @ObservationIgnored private var observers: [Any] = []
 
   init(
-    defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil, browser: BrowserAccess = BrowserAccess(),
+    screenCapture: ScreenCapturePermission, defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil,
+    browser: BrowserAccess = BrowserAccess(),
     onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil
   ) {
+    self.screenCapture = screenCapture
     self.defaults = defaults
     self.browser = browser
     rememberWebsites = defaults.bool(forKey: "rememberWebsites")
@@ -147,6 +150,12 @@ final class BlurManager {
       guard let self, let area else { return }
       add(area, animatedFromSelection: true)
     }
+  }
+
+  /// The way in for subtitle detection (#14), and the only thing that may ask for a permission. Runs `onGranted` once
+  /// SubMist may capture the screen. Until then it explains why, and offers drawing by hand instead.
+  func ensureScreenCapturePermissionForOCR(onGranted: @escaping () -> Void, onFallbackToManualDraw: (() -> Void)? = nil) {
+    screenCapture.ensure(onGranted: onGranted, onFallbackToManualDraw: onFallbackToManualDraw ?? { [weak self] in self?.drawArea() })
   }
 
   func toggleEnabled() {

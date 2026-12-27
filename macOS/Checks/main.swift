@@ -54,11 +54,41 @@ setbuf(stdout, nil)
   mouse(.leftMouseDragged, window, to)
   mouse(.leftMouseUp, window, to)
 }
+/// Stands in for macOS, so that the checks never make it prompt for screen recording, and every call to it is counted.
+@MainActor final class FakeCapture {
+  var allowed = false
+  var looked = 0
+  var asked = 0
+  var opened = 0
+  var system: ScreenCapturePermission.System {
+    ScreenCapturePermission.System(
+      canCapture: {
+        self.looked += 1
+        return self.allowed
+      },
+      requestAccess: {
+        self.asked += 1
+        return self.allowed
+      },
+      openSettings: { self.opened += 1 })
+  }
+}
+/// Presses a button of a SwiftUI window the way VoiceOver does. False when there is no such button to read out.
+@MainActor func press(_ label: String, in window: NSWindow?) -> Bool {
+  func find(_ element: AnyObject) -> AnyObject? {
+    if element.accessibilityRole?() == .button && element.accessibilityLabel?() == label { return element }
+    return (element.accessibilityChildren?() ?? []).lazy.compactMap { find($0 as AnyObject) }.first
+  }
+  guard let content = window?.contentView, let button = find(content) else { return false }
+  _ = button.accessibilityPerformPress?()
+  spin(0.3)
+  return true
+}
 @MainActor func near(_ a: Rect, _ b: Rect) -> Bool {
   abs(a.x - b.x) < 1.5 && abs(a.y - b.y) < 1.5 && abs(a.width - b.width) < 1.5 && abs(a.height - b.height) < 1.5
 }
 
-@MainActor func checkProfiles(defaults: UserDefaults) {
+@MainActor func checkProfiles(defaults: UserDefaults, screenCapture: ScreenCapturePermission) {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   let file = ProfileFile(url: directory.appending(path: "profiles.json"))
@@ -72,7 +102,7 @@ setbuf(stdout, nil)
   }
   let area: RelativeArea
   do {
-    let original = BlurManager(defaults: defaults, profileFile: file)
+    let original = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file)
     defer { original.unregisterHotKeys() }
     original.add(Rect(x: frame.x + 80, y: frame.y + 280, width: 520, height: 65))
     guard let live = original.blurs.first, live.bundleIdentifier == id else {
@@ -95,7 +125,7 @@ setbuf(stdout, nil)
     return wait(2) { NSWorkspace.shared.frontmostApplication?.processIdentifier == target.process.processIdentifier } != nil
   }
   check(activate(other), "switch to unrelated app")
-  let restored = BlurManager(defaults: defaults, profileFile: file)
+  let restored = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file)
   defer { restored.unregisterHotKeys() }
   check(restored.blurs.isEmpty && restored.profiles[id]?.area == area, "history loads without covering other apps")
   check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
@@ -167,7 +197,7 @@ setbuf(stdout, nil)
       }
     })
   restored.unregisterHotKeys()
-  let manager = BlurManager(defaults: defaults, profileFile: file, browser: mock)
+  let manager = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file, browser: mock)
   defer {
     manager.unregisterHotKeys()
     manager.rememberWebsites = false
@@ -259,9 +289,16 @@ setbuf(stdout, nil)
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   app.finishLaunching()
+  // SwiftUI only describes its views when an assistive app asks, which the checks stand in for.
+  app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
   let defaults = UserDefaults(suiteName: "submist-checks")!
   defaults.removePersistentDomain(forName: "submist-checks")
-  let manager = BlurManager(defaults: defaults)
+  let preferences = AppPreferences(defaults: defaults)
+  let capture = FakeCapture()
+  func makePermission() -> ScreenCapturePermission {
+    ScreenCapturePermission(preferences: preferences, defaults: defaults, system: capture.system)
+  }
+  let manager = BlurManager(screenCapture: makePermission(), defaults: defaults)
   let screen = NSScreen.screens[0].frame
   let player = Stand(screen.maxX - 900, 160, 800, 450, "player")
   spin(0.6)  // windows grow while they open
@@ -698,7 +735,7 @@ setbuf(stdout, nil)
 
   // Verify reload from the same UserDefaults keeps peek working as peek (not flipped into toggleBlur).
   manager.unregisterHotKeys()
-  let reloaded = BlurManager(defaults: defaults)
+  let reloaded = BlurManager(screenCapture: makePermission(), defaults: defaults)
   check(reloaded.hotKeyIssues.isEmpty, "reloaded manager has no duplicate issues after rejected conflict")
   check(reloaded.hotKeyBindings == .standard, "reloaded manager keeps original bindings")
   reloaded.add(visibleArea())
@@ -734,6 +771,160 @@ setbuf(stdout, nil)
   manager.resetHotKeys()
   check(manager.hotKeyIssues.isEmpty, "resetting shortcuts restores defaults cleanly")
 
+  // Screen recording permission belongs to subtitle detection alone. Everything above, and every other window of the
+  // app, has to work without so much as looking at it.
+  let windows = AppWindows(manager: manager, preferences: preferences)
+  windows.openOnboarding()
+  for tab in [SettingsTab.general, .style, .shortcuts, .apps] {
+    windows.openSettings(tab: tab)
+    spin(0.15)
+  }
+  for window in NSApp.windows where window.isVisible && window.styleMask.contains(.titled) { window.close() }
+  check(
+    capture.looked == 0 && capture.asked == 0 && capture.opened == 0,
+    "drawing, blurring, shortcuts, toolbar, settings and the welcome guide never touch screen recording",
+    "looked \(capture.looked), asked \(capture.asked), opened \(capture.opened)")
+
+  var detected = 0
+  func detect() {
+    manager.ensureScreenCapturePermissionForOCR(onGranted: { detected += 1 })
+    spin(0.4)
+  }
+  var guide: NSWindow? { manager.screenCapture.window }
+  var page: ScreenCapturePermissionFlow.Page? { manager.screenCapture.flow.page }
+  func pressGuide(_ label: String.LocalizationValue) -> Bool { press(preferences.localized(label), in: guide) }
+  func cancelDrawing() -> Bool {
+    guard let sheet = manager.picker.panels.first else { return false }
+    sheet.cancelOperation(nil)
+    sheet.contentView?.cancelOperation(nil)
+    return manager.picker.panels.isEmpty
+  }
+
+  detect()
+  check(
+    guide?.isVisible == true && page == .explanation && capture.asked == 0 && detected == 0,
+    "the first detection explains itself before macOS is asked for anything")
+  let room = guide?.screen?.visibleFrame ?? .zero
+  check(
+    abs((guide?.frame.midX ?? 0) - room.midX) < 2 && (guide?.frame.height ?? 0) > 200, "the guide opens in the middle of the screen",
+    "\(String(describing: guide?.frame)) in \(room)")
+  check(
+    pressGuide("Not Now") && guide == nil && manager.picker.panels.isEmpty && capture.asked == 0, "\"Not Now\" only closes the guide")
+  detect()
+  check(
+    pressGuide("Draw Area Instead") && guide == nil && cancelDrawing() && capture.asked == 0 && detected == 0,
+    "\"Draw Area Instead\" starts drawing without asking for anything")
+  detect()
+  guide?.performClose(nil)
+  spin(0.3)
+  check(
+    guide == nil && page == nil && manager.picker.panels.isEmpty && capture.asked == 0, "the close button of the guide only closes it")
+  func key(_ characters: String, _ code: UInt16) {
+    guard let window = guide else { return }
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+      isARepeat: false, keyCode: code)!
+    _ = window.performKeyEquivalent(with: event)
+    spin(0.3)
+  }
+  detect()
+  key("\u{1b}", 53)
+  check(guide == nil && capture.asked == 0, "Escape closes the guide")
+
+  detect()
+  key("\r", 36)
+  check(
+    capture.asked == 1 && page == .needsRestart && guide?.isVisible == true && manager.picker.panels.isEmpty && detected == 0,
+    "Return continues, asks macOS once, and a \"no\" keeps the guide with nothing over the system's prompt",
+    "asked \(capture.asked), page \(String(describing: page))")
+  check(
+    pressGuide("Open System Settings") && capture.opened == 1 && page == .needsRestart && detected == 0,
+    "\"Open System Settings\" opens them", "opened \(capture.opened)")
+  let askedSoFar = capture.asked
+  detect()
+  check(page == .needsRestart && capture.asked == askedSoFar, "detecting again in the same run asks for a restart, not again")
+  check(pressGuide("Draw Area Instead") && guide == nil && cancelDrawing(), "and still offers drawing")
+
+  // A new run of the app, which only has what was saved.
+  let relaunched = makePermission()
+  var drawn = 0
+  relaunched.ensure(onGranted: { detected += 1 }, onFallbackToManualDraw: { drawn += 1 })
+  spin(0.4)
+  check(
+    relaunched.flow.page == .denied && capture.asked == askedSoFar,
+    "after a restart a refusal leads to System Settings, without asking again")
+  check(
+    press(preferences.localized("Draw Area Instead"), in: relaunched.window) && drawn == 1 && relaunched.window == nil,
+    "and calls the fallback it was given")
+
+  detect()
+  capture.allowed = true
+  detect()
+  check(detected == 1 && guide == nil && page == nil, "allowing while the guide is open closes it and starts detection")
+  detect()
+  check(detected == 2 && guide == nil, "once allowed, detection starts at once and shows nothing")
+  capture.allowed = false
+
+  // Look at the picture too: every page of the guide, light and dark, in both languages.
+  var gallery: [[CGImage]] = []
+  let pictureDefaults = UserDefaults(suiteName: "submist-checks-guide")!
+  for wanted in ScreenCapturePermissionFlow.Page.allCases {
+    var row: [CGImage] = []
+    for language in [AppLanguage.english, .simplifiedChinese] {
+      for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+        preferences.language = language
+        pictureDefaults.removePersistentDomain(forName: "submist-checks-guide")
+        pictureDefaults.set(wanted == .denied, forKey: "hasRequestedScreenCapture")
+        let shown = ScreenCapturePermission(preferences: preferences, defaults: pictureDefaults, system: FakeCapture().system)
+        shown.ensure(onGranted: {}, onFallbackToManualDraw: {})
+        shown.window?.appearance = NSAppearance(named: appearance)
+        if wanted == .needsRestart { shown.send(.continueChosen) }
+        spin(0.4)
+        if let window = shown.window, shown.flow.page == wanted {
+          var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: UInt(window.windowNumber))]
+          if let image = CGImage(
+            windowListFromArrayScreenBounds: .null, windowArray: CFArrayCreate(nil, &ids, 1, nil)!,
+            imageOption: [.boundsIgnoreFraming])
+          {
+            row.append(image)
+          }
+        }
+        shown.send(.dismissed)
+      }
+    }
+    gallery.append(row)
+  }
+  preferences.language = .english
+  let chinese = AppPreferences(defaults: pictureDefaults)
+  chinese.language = .simplifiedChinese
+  check(
+    chinese.localized("Draw Area Instead") == "改为手动画框" && gallery.allSatisfy { $0.count == 4 },
+    "the guide has its Chinese text and shows every page")
+  let picture = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("permission-guide.png")
+  let column = gallery.joined().map { $0.width }.max() ?? 1
+  let heights = gallery.map { row in row.map { $0.height }.max() ?? 0 }
+  if let canvas = CGContext(
+    data: nil, width: column * 4 + 50, height: heights.reduce(10) { $0 + $1 + 10 }, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  {
+    canvas.setFillColor(gray: 0.5, alpha: 1)
+    canvas.fill(CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height))
+    var top = canvas.height - 10
+    for (row, height) in zip(gallery, heights) {
+      for (i, image) in row.enumerated() {
+        canvas.draw(image, in: CGRect(x: 10 + i * (column + 10), y: top - image.height, width: image.width, height: image.height))
+      }
+      top -= height + 10
+    }
+    if let image = canvas.makeImage() {
+      try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: picture)
+    }
+  }
+  print("look at \(picture.path) as well")
+  player.send("front")
+  spin(0.4)
+
   // Cost while a video plays and nothing moves
   func cpu() -> Double {
     var u = rusage()
@@ -767,6 +958,16 @@ setbuf(stdout, nil)
     }
     let full = player.window!.frame.width >= screen.width
     check(covered() && full == (seconds > 4), full ? "covers the subtitles in full screen" : "covers them again after leaving full screen")
+    if full {
+      // Detection is wanted while watching, so the guide must show over a full screen video.
+      detect()
+      spin(0.4)
+      let list = WindowList.onScreen()
+      let above = list.firstIndex { $0.id == guide?.windowNumber }
+      let below = list.firstIndex { $0.owner == Int(player.process.processIdentifier) && $0.frame.height > 150 }
+      check(above != nil && below != nil && above! < below!, "the permission guide shows over a full screen player")
+      check(pressGuide("Not Now") && guide == nil, "and goes away again")
+    }
   }
   print("       not covered during both transitions: \(Int(uncovered * 1000)) ms")
 
@@ -779,7 +980,9 @@ setbuf(stdout, nil)
 
   report = {}
   manager.unregisterHotKeys()
-  checkProfiles(defaults: defaults)
+  let capturesSoFar = [capture.looked, capture.asked, capture.opened]
+  checkProfiles(defaults: defaults, screenCapture: makePermission())
+  check([capture.looked, capture.asked, capture.opened] == capturesSoFar, "remembering blurs per app never touches screen recording")
 
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)

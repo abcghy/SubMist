@@ -14,6 +14,8 @@ swiftc -target "$target" -swift-version 6 -emit-module -emit-library -static -mo
 # Xcode builds the app itself in strict Swift 6 mode; the checks do not need it.
 build() { swiftc -target "$target" -swift-version 5 -O -I "$out" -L "$out" -lSubMistCore "$@"; }
 app=$(find macOS/SubMist -name '*.swift' ! -name SubMistApp.swift)
+# Xcode translates the app's strings when it builds the app. The checks need them next to their own binaries.
+xcrun xcstringstool compile macOS/SubMist/Localizable.xcstrings --output-directory "$out"
 # swiftc only allows top-level code in a file called main.swift.
 mkdir -p "$out/legibility-src" && cp macOS/Checks/legibility.swift "$out/legibility-src/main.swift"
 swiftc -target "$target" -swift-version 5 macOS/Checks/player.swift -o "$out/player" & a=$!
