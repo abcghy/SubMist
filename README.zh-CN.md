@@ -23,7 +23,7 @@ SubMist 是一个 macOS 菜单栏小工具，可以模糊任何播放器、任�
 
 ## 编译
 
-需要 Xcode 26 或更高版本。打开 `macOS/SubMist.xcodeproj` 直接运行，命令行方式见 [AGENTS.md](AGENTS.md)。目前应用只会显示一个菜单栏图标。
+需要 Xcode 26 或更高版本。打开 `macOS/SubMist.xcodeproj` 直接运行，命令行方式见 [AGENTS.md](AGENTS.md)。目前可以从菜单栏画出要模糊的区域，调整位置和大小，并切换样式。
 
 ## 许可证
 

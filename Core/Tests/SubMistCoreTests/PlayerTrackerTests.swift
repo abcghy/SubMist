@@ -1,0 +1,47 @@
+import SubMistCore
+import Testing
+
+private let screen = Rect(x: 0, y: 0, width: 1920, height: 1080)
+private func window(_ id: Int, owner: Int = 7, _ frame: Rect = Rect(x: 100, y: 100, width: 960, height: 540), normal: Bool = true) -> WindowSnapshot {
+  WindowSnapshot(id: id, owner: owner, frame: frame, isNormalLevel: normal)
+}
+private func locate(_ tracker: inout PlayerTracker, _ onScreen: [WindowSnapshot], existing: Set<Int>) -> Int? {
+  tracker.locate(onScreen: onScreen, screens: [screen], existing: { existing })?.id
+}
+
+@Test func followsThePlayerAmongOtherWindowsOfTheSameApp() {
+  var t = PlayerTracker(player: window(1), existing: [1, 2])
+  #expect(locate(&t, [window(2), window(1)], existing: [1, 2]) == 1)
+}
+@Test func hidesWhenThePlayerIsMinimisedOrOnAnotherSpace() {
+  var t = PlayerTracker(player: window(1), existing: [1, 2])
+  #expect(locate(&t, [window(2)], existing: [1, 2]) == nil)
+}
+@Test func ignoresAnOldFullScreenWindowOfTheSameApp() {
+  var t = PlayerTracker(player: window(1), existing: [1, 2])
+  #expect(locate(&t, [window(2, screen)], existing: [1, 2]) == nil)
+}
+@Test func followsTheStandInWhileEnteringFullScreenThenReturns() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  #expect(locate(&t, [window(9, screen)], existing: [1, 9]) == 9)
+  #expect(locate(&t, [window(1, screen)], existing: [1]) == 1)
+}
+@Test func doesNotJumpToANewSmallWindowWhileThePlayerIsMinimised() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  #expect(locate(&t, [window(9)], existing: [1, 9]) == nil)
+}
+@Test func movesToANewWindowOnceThePlayerIsClosed() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  #expect(locate(&t, [window(9)], existing: [9]) == 9)
+  #expect(t.player == 9)
+}
+@Test func neverFollowsAnotherApp() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  #expect(locate(&t, [window(9, owner: 8, screen)], existing: [9]) == nil)
+}
+@Test func picksTheFrontmostWindowUnderTheDrawnArea() {
+  let area = Rect(x: 300, y: 500, width: 400, height: 60)
+  let menu = window(5, normal: false), tiny = window(6, Rect(x: 450, y: 480, width: 120, height: 100)), elsewhere = window(3, Rect(x: 1200, y: 0, width: 700, height: 400))
+  #expect(PlayerTracker.window(under: area, in: [menu, tiny, elsewhere, window(1), window(2)])?.id == 1)
+  #expect(PlayerTracker.window(under: Rect(x: 0, y: 1000, width: 100, height: 40), in: [window(1)]) == nil)
+}

@@ -23,7 +23,7 @@ macOS 14 or later comes first. Windows and Linux may follow; the shared logic is
 
 ## Building
 
-Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. Right now the app only shows a menu bar icon.
+Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. From the menu bar you can draw an area over any player window to blur it, move and resize it, and pick a style.
 
 ## License
 

@@ -1,12 +1,15 @@
 /// One on-screen window, as reported by the platform.
 public struct WindowSnapshot: Equatable, Sendable {
   public var id: Int
+  /// The app the window belongs to.
+  public var owner: Int
   public var frame: Rect
   /// False for menus, the Dock, floating panels and anything else that is not an ordinary window.
   public var isNormalLevel: Bool
 
-  public init(id: Int, frame: Rect, isNormalLevel: Bool = true) {
+  public init(id: Int, owner: Int = 0, frame: Rect, isNormalLevel: Bool = true) {
     self.id = id
+    self.owner = owner
     self.frame = frame
     self.isNormalLevel = isNormalLevel
   }
