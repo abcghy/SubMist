@@ -200,9 +200,104 @@ setbuf(stdout, nil)
   check(
     near(visibleArea(), Rect(x: before.x - 40, y: before.y - 30, width: before.width - 100, height: before.height + 20)),
     "dragging a corner resizes it")
-  blur.isAdjusting = false
+
+  // Adjust toolbar, keyboard nudging, center snapping, rubber-band bounce-back, default reset, and click-outside done
+  check(blur.toolbarPanel.isVisible, "adjusting shows the adjust toolbar")
+  check(wait(0.8) { panel.adjustProgress == 1 } != nil, "entering adjust softens the blur")
+  let beforeNudge = visibleArea()
+  func sendArrow(_ keyCode: UInt16, shift: Bool = false) {
+    let e = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [], timestamp: 0, windowNumber: handle.windowNumber,
+      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode)!
+    handle.sendEvent(e)
+  }
+  sendArrow(124)  // Right 1 pt
+  sendArrow(126, shift: true)  // Up 10 pt
+  spin(0.1)
+  check(
+    near(visibleArea(), Rect(x: beforeNudge.x + 1, y: beforeNudge.y - 10, width: beforeNudge.width, height: beforeNudge.height)),
+    "arrow keys nudge 1 pt and Shift+arrow nudges 10 pt")
+
+  // Dragging near the horizontal center snaps to the player's center.
+  let pFrame = player.window!.frame
+  let snapStart = visibleArea()
+  let snapStartAppKit = snapStart.appKit
+  let dxToNearCenter = (pFrame.midX - snapStart.midX) - 3.0
+  drag(
+    handle, NSPoint(x: snapStartAppKit.midX, y: snapStartAppKit.midY),
+    NSPoint(x: snapStartAppKit.midX + dxToNearCenter, y: snapStartAppKit.midY))
+  spin(0.2)
+  check(abs(visibleArea().midX - pFrame.midX) < 1.5, "dragging near center snaps to the player midpoint")
+
+  // Rubber-band overdrag past left edge bounces back inside the player window.
+  let overStart = visibleArea().appKit
+  drag(handle, NSPoint(x: overStart.midX, y: overStart.midY), NSPoint(x: overStart.midX - 500, y: overStart.midY))
+  check(wait(1.0) { abs(visibleArea().x - pFrame.x) < 1.5 } != nil, "overdrag bounces back inside the player bounds")
+
+  // Reset to default position matches RelativeArea.defaultArea.
+  blur.resetToDefaultPosition()
+  spin(0.15)
+  check(near(visibleArea(), RelativeArea.defaultArea(in: pFrame)), "reset restores the default subtitle position")
+
+  // Clicking outside the blur bar and adjust toolbar finishes adjusting.
+  blur.handlePointerClicked(Point(x: pFrame.x + 10, y: pFrame.y + 10))
+  spin(0.35)
+  check(!blur.isAdjusting && !handle.isVisible && !blur.toolbarPanel.isVisible, "clicking outside finishes adjusting")
+  check(wait(0.8) { panel.adjustProgress == 0 } != nil, "exiting adjust restores full blur")
+
+  // Hover toolbar timing, focus preservation, style popover, close-preserving-position, and blocked-by-window suppression
+  let hoverArea = visibleArea()
+  let hoverPt = Point(x: hoverArea.midX, y: hoverArea.midY)
+  let t0 = ProcessInfo.processInfo.systemUptime
+  blur.handlePointerMoved(hoverPt, now: t0)
+  blur.advanceHover(to: t0 + 0.20)
+  check(blur.hoverMachine.phase == .hint && !blur.toolbarPanel.isVisible, "hovering 0.18 s triggers border hint without toolbar")
+  blur.advanceHover(to: t0 + 0.42)
+  spin(0.15)
+  check(
+    blur.hoverMachine.phase.isVisible && blur.toolbarPanel.isVisible && blur.toolbarPanel.panel.isVisible,
+    "hovering 0.40 s shows the hover toolbar")
+  check(
+    !blur.toolbarPanel.panel.isKeyWindow && !panel.isKeyWindow,
+    "hover toolbar never steals keyboard focus from the player")
+
+  // Style popover opens without taking focus and stays synced with BlurManager.
+  blur.toolbarPanel.triggerStylePopoverForCheck(true)
+  spin(0.15)
+  check(
+    blur.toolbarPanel.isStylePopoverOpen && blur.toolbarPanel.popoverPanel.isVisible && !blur.toolbarPanel.popoverPanel.isKeyWindow,
+    "style popover opens without taking focus")
+  blur.toolbarPanel.triggerStylePopoverForCheck(false)
   spin(0.3)
-  check(!handle.isVisible, "the frame disappears afterwards")
+
+  // Toolbar peek uses shared BlurManager state via .toolbar source.
+  manager.beginPeek(source: .toolbar)
+  check(manager.isPeeking && wait(0.8) { panel.peekVisibility == 0 } != nil, "toolbar peek opens blur via shared BlurManager state")
+  manager.endPeek(source: .toolbar)
+  check(!manager.isPeeking && wait(1.0) { panel.peekVisibility == 1 } != nil, "releasing toolbar peek closes blur")
+
+  // When another window covers the player's blur bar, the toolbar hides and will not appear on hover.
+  let blocker = Stand(screen.maxX - 850, 120, 760, 460, "blocker")
+  blocker.send("front")
+  spin(0.5)
+  check(!blur.toolbarPanel.isVisible, "toolbar hides when another window covers the player")
+  let tBlocked = ProcessInfo.processInfo.systemUptime
+  blur.handlePointerMoved(hoverPt, now: tBlocked)
+  blur.advanceHover(to: tBlocked + 0.50)
+  spin(0.15)
+  check(!blur.toolbarPanel.isVisible, "hovering while covered by another window does not show toolbar")
+  blocker.process.terminate()
+  player.send("front")
+  spin(0.5)
+
+  // Close button hides this app's blur while preserving its saved area.
+  let savedArea = blur.area
+  blur.isShown = false
+  spin(0.2)
+  check(!panel.isVisible && manager.blurs.count == 1 && blur.area == savedArea, "closing hides the blur while preserving its position")
+  blur.isShown = true
+  spin(0.3)
+  check(panel.isVisible && covered(), "re-enabling restores the blur at its saved position")
 
   // Global shortcuts: Carbon event handler, toggle, peek, interruption, conflicts and persistence
   check(manager.hotKeyIssues.isEmpty, "default global shortcuts register without conflict", "\(manager.hotKeyIssues)")
