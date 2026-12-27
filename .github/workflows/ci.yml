@@ -31,11 +31,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # Check everything when the comparison is impossible, for example after a forced push.
-          files=$(git diff --name-only "$BASE...HEAD") || files=.github/
+          files=$(git diff --name-only "$BASE...HEAD") || files=.github/workflows/
           echo "$files"
           changed() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
-          echo "core=$(changed '^(Core|\.github)/')" >> "$GITHUB_OUTPUT"
-          echo "app=$(changed '^(Core|macOS|\.github)/')" >> "$GITHUB_OUTPUT"
+          echo "core=$(changed '^(Core|\.github/workflows)/')" >> "$GITHUB_OUTPUT"
+          echo "app=$(changed '^(Core|macOS|\.github/workflows)/')" >> "$GITHUB_OUTPUT"
 
   lint:
     name: Lint
