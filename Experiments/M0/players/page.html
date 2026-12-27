@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>player</title>
+<style>
+  body { margin: 0; background: #222 }
+  #stage { position: relative; height: 90vh; background: linear-gradient(90deg, #274, #a63, #249, #274); background-size: 300% 100%; animation: move 8s linear infinite }
+  #stage p { position: absolute; bottom: 6%; width: 100%; margin: 0; text-align: center; font: 600 4vh sans-serif; color: #fff; -webkit-text-stroke: .8vh #000; paint-order: stroke fill }
+  @keyframes move { to { background-position: 300% 0 } }
+</style>
+<div id="stage"><p>You said the last ferry leaves at nine.</p><button id="full" onclick="stage.requestFullscreen()">full screen</button></div>

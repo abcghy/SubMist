@@ -23,6 +23,10 @@ import AppKit
       NSApp.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
     case "move": window.setFrameOrigin(NSPoint(x: window.frame.minX - 70, y: window.frame.minY + 40))
+    case "second":
+      let place = NSScreen.screens.last!.frame
+      window.setFrameOrigin(NSPoint(x: place.minX + 300, y: place.minY + 200))
+    case "main": window.setFrameOrigin(NSPoint(x: 200, y: 200))
     case "minimise": window.miniaturize(nil)
     case "restore": window.deminiaturize(nil)
     case "fullscreen":
