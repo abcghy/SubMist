@@ -29,12 +29,13 @@ swift format -i -r Core macOS/SubMist macOS/Checks       # 提交前运行，CI 
 xcodebuild build -project macOS/SubMist.xcodeproj -scheme SubMist -destination 'generic/platform=macOS' -derivedDataPath macOS/build -quiet
 open macOS/build/Build/Products/Debug/SubMist.app
 macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口；有别人在跑时会自动排队
+gh workflow run players.yml --ref 分支名   # 在云端用真实的 Safari、QuickTime 和第二显示器测试
 ```
 
 ## 规则
 
 - 任务以 GitHub Issue 为准，流程见 CONTRIBUTING.md。只做带 `ready` 标签的任务，做完逐条核对完成标准，没验证的如实写明。
-- 改动模糊窗口、跟随或样式后，必须在苹果芯片的 Mac 上跑 `macOS/Checks/run.sh`，并亲眼看它生成的 `legibility.png`，人眼比 OCR 更容易认出字。
+- 改动模糊窗口、跟随或样式后，必须在苹果芯片的 Mac 上跑 `macOS/Checks/run.sh`，并亲眼看它生成的 `legibility.png`，人眼比 OCR 更容易认出字。改动跟随规则后，还要跑云端的“Real players”。
 - `Core/` 不引入任何平台框架（AppKit、Vision、CoreGraphics 等）。能写成纯逻辑的判断都放进 Core，并写测试。
 - 私有 API 只用于可调强度的高斯模糊，集中在一个文件里，不可用时必须能退回公开 API 的样式。
 - 手动画框和模糊不能依赖任何系统权限。只有 OCR 和按网站记忆可以申请权限。
@@ -48,7 +49,7 @@ macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口；有别人�
 ## 已经踩过的坑
 
 - 点击播放器会让它的窗口跳到最前，而且收不到软件切换的通知。层级规则见 `OverlayStacking`。
-- 进出全屏时，系统用临时窗口顶替播放器窗口，Chrome 还会换新窗口。跟随规则见 `PlayerTracker`。
+- 进出全屏时，系统用临时窗口顶替播放器窗口，Chrome 还会换新窗口。Safari 的新旧窗口会同时存在一会儿，并在原来的桌面空间留一个空窗口。跟随规则见 `PlayerTracker`。
 - 已关闭的窗口可能仍在系统列表里，和最小化分不清。
 - 液态玻璃的边缘会折射出条纹，玻璃要比可见区域大一圈再裁掉。
 - 窗口只能放在整数坐标上，区域要先用 `roundedOut` 取整，否则边上会漏一条线。
