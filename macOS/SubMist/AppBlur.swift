@@ -69,14 +69,18 @@ final class AppBlur: Identifiable {
 
   init(area: Rect, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium) {
     owner = player.owner
-    appName = NSRunningApplication(processIdentifier: pid_t(player.owner))?.localizedName ?? "?"
+    let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
+    appName = app?.localizedName ?? "?"
     self.area = RelativeArea(area, in: player.frame)
     playerFrame = player.frame
     currentVisibleArea = area
     lastStyle = style
     lastStrength = strength
     lastPlayerID = player.id
-    tracker = PlayerTracker(player: player, existing: WindowList.existingIDs())
+    let windows = WindowList.initialWindows(safariOwner: app?.bundleIdentifier == "com.apple.Safari" ? player.owner : nil)
+    tracker = PlayerTracker(
+      player: player, existing: windows.ids, screens: NSScreen.screens.map { Rect(appKit: $0.frame) },
+      safariOffScreen: windows.safariOffScreen)
 
     toolbarPanel = ToolbarPanel(
       style: style,
