@@ -25,6 +25,10 @@ SubMist 是一个 macOS 菜单栏小工具，可以模糊任何播放器、任�
 
 需要 Xcode 26 或更高版本。打开 `macOS/SubMist.xcodeproj` 直接运行，命令行方式见 [AGENTS.md](AGENTS.md)。目前可以从菜单栏画出要模糊的区域，调整位置和大小，并切换样式。
 
+## 参与
+
+流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。安全问题请[私下报告](SECURITY.md)。
+
 ## 许可证
 
 [GPL-3.0](LICENSE)。你可以使用、修改和分发 SubMist，包括商用，但你分发的版本必须以同样的许可证公开源码。

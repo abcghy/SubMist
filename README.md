@@ -23,7 +23,11 @@ macOS 14 or later comes first. Windows and Linux may follow; the shared logic is
 
 ## Building
 
-Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. From the menu bar you can draw an area over any player window to blur it, move and resize it, and pick a style.
+Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. So far, you can draw an area over any player window from the menu bar to blur it, move and resize it, and pick a style.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese); issues and pull requests in English are welcome. Report security problems [privately](SECURITY.md).
 
 ## License
 

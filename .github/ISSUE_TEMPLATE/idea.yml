@@ -1,0 +1,10 @@
+name: 想法 / Idea
+description: 希望 SubMist 能做什么 / Something SubMist could do
+labels: [needs-discussion]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到了什么不方便 / What is in your way
+      description: 先说场景，再说想要的办法。/ The situation first, then the solution you have in mind.
+    validations: { required: true }
