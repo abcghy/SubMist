@@ -173,6 +173,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
     settingsWindow = window
     window.title = preferences.localized("SubMist Settings")
     NSApp.activate()
+    window.orderFrontRegardless()
     window.makeKeyAndOrderFront(nil)
   }
 
@@ -181,7 +182,13 @@ final class AppWindows: NSObject, NSWindowDelegate {
     onboardingWindow = window
     window.title = preferences.localized("Welcome to SubMist")
     NSApp.activate()
+    window.orderFrontRegardless()
     window.makeKeyAndOrderFront(nil)
+  }
+
+  func startDrawingFromSettings() {
+    settingsWindow?.orderOut(nil)
+    manager.drawArea()
   }
 
   func closeOnboarding() {
@@ -208,7 +215,8 @@ final class AppWindows: NSObject, NSWindowDelegate {
       manager: manager,
       preferences: preferences,
       state: settingsState,
-      onShowOnboarding: { [weak self] in self?.openOnboarding() }
+      onShowOnboarding: { [weak self] in self?.openOnboarding() },
+      onDrawArea: { [weak self] in self?.startDrawingFromSettings() }
     )
     let controller = NSHostingController(rootView: rootView)
     let window = NSWindow(contentViewController: controller)
@@ -258,6 +266,7 @@ struct SettingsView: View {
   @Bindable var preferences: AppPreferences
   @Bindable var state: SettingsWindowState
   let onShowOnboarding: () -> Void
+  let onDrawArea: () -> Void
 
   var body: some View {
     TabView(selection: $state.selectedTab) {
@@ -273,7 +282,7 @@ struct SettingsView: View {
         .tabItem { Label(preferences.localized("Shortcuts"), systemImage: "keyboard") }
         .tag(SettingsTab.shortcuts)
 
-      AppsSettingsTab(manager: manager, preferences: preferences)
+      AppsSettingsTab(manager: manager, preferences: preferences, onDrawArea: onDrawArea)
         .tabItem { Label(preferences.localized("Apps"), systemImage: "macwindow") }
         .tag(SettingsTab.apps)
     }
@@ -520,9 +529,18 @@ private struct StylePreviewCard: View {
     switch style {
     case .glass:
       if #available(macOS 26, *) {
-        barPlacement {
-          Color.clear
-            .glassEffect(.clear, in: .rect(cornerRadius: barCornerRadius))
+        // Within the same window, `.glassEffect(.clear)` only adds light refraction and leaves text readable,
+        // whereas a separate `NSGlassEffectView` panel blurs subtitles completely. Pre-blur the masked backdrop
+        // to match the real panel's opacity/unintelligibility, then layer Liquid Glass chrome on top.
+        ZStack {
+          sampleVideoScene
+            .drawingGroup()
+            .blur(radius: 16, opaque: true)
+            .mask(barPlacement { shape })
+          barPlacement {
+            Color.clear
+              .glassEffect(.clear, in: .rect(cornerRadius: barCornerRadius))
+          }
         }
       } else {
         gaussianOverlay(shape: shape)
@@ -550,8 +568,8 @@ private struct StylePreviewCard: View {
   }
 
   private func gaussianOverlay(shape: RoundedRectangle) -> some View {
-    // Scales Core's area-proportional blur radius to the preview bar height using only public SwiftUI blur.
-    let previewRadius = strength.radius(areaHeight: 60) * 0.35
+    // Matches Core's strength progression so even Light renders subtitles unreadable in the preview bar.
+    let previewRadius = strength.radius(areaHeight: 60) * 0.65
     return
       sampleVideoScene
       .drawingGroup()
@@ -734,6 +752,7 @@ private struct ShortcutsSettingsTab: View {
 private struct AppsSettingsTab: View {
   @Bindable var manager: BlurManager
   let preferences: AppPreferences
+  let onDrawArea: () -> Void
 
   var body: some View {
     if manager.blurs.isEmpty {
@@ -743,12 +762,28 @@ private struct AppsSettingsTab: View {
         Text(preferences.localized("Draw a blur area over a video player to see and manage it here."))
       } actions: {
         Button(preferences.localized("Draw Area to Blur…")) {
-          manager.drawArea()
+          onDrawArea()
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       Form {
+        if !manager.isEnabled {
+          Section {
+            HStack(spacing: 8) {
+              Image(systemName: "eye.slash")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+              Text(preferences.localized("All blurs are currently hidden."))
+                .foregroundStyle(.secondary)
+              Spacer()
+              Button(preferences.localized("Show Blur")) {
+                manager.isEnabled = true
+              }
+              .controlSize(.small)
+            }
+          }
+        }
         Section(preferences.localized("Active Blurred Apps")) {
           ForEach(manager.blurs) { blur in
             AppBlurRow(blur: blur, manager: manager, preferences: preferences)
@@ -769,6 +804,13 @@ private struct AppBlurRow: View {
     NSRunningApplication(processIdentifier: pid_t(blur.owner))?.icon
   }
 
+  private var statusText: String {
+    if !manager.isEnabled {
+      return preferences.localized("Paused (all blurs hidden)")
+    }
+    return preferences.localized(blur.isShown ? "Blur visible" : "Blur hidden")
+  }
+
   var body: some View {
     HStack(spacing: 10) {
       if let icon = appIcon {
@@ -786,7 +828,7 @@ private struct AppBlurRow: View {
 
       VStack(alignment: .leading, spacing: 2) {
         Text(blur.appName)
-        Text(preferences.localized(blur.isShown ? "Blur visible" : "Blur hidden"))
+        Text(statusText)
           .font(.caption)
           .foregroundStyle(.secondary)
       }
@@ -803,6 +845,7 @@ private struct AppBlurRow: View {
       }
       .toggleStyle(.switch)
       .labelsHidden()
+      .disabled(!manager.isEnabled)
       .accessibilityLabel(preferences.localized("Show blur for \(blur.appName)"))
 
       Button(role: .destructive) {

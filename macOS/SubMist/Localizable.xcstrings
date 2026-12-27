@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ (%@) is a common macOS shortcut and cannot be used globally." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”（%@）是 macOS 常用快捷键，不能设为全局快捷键。"
+          }
+        }
+      }
+    },
     "%@ (%@) is already assigned to %@." : {
       "localizations" : {
         "zh-Hans" : {
@@ -67,6 +77,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "调整位置"
+          }
+        }
+      }
+    },
+    "All blurs are currently hidden." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前已全局隐藏所有模糊。"
           }
         }
       }
@@ -587,6 +607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开你的视频播放器并开始播放视频。"
+          }
+        }
+      }
+    },
+    "Paused (all blurs hidden)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停（全局隐藏中）"
           }
         }
       }

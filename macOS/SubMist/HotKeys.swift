@@ -93,6 +93,10 @@ final class HotKeys {
         issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .invalid)
         continue
       }
+      if hotKey.isReservedCommonShortcut {
+        issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .reserved)
+        continue
+      }
       if let existing = claimed[hotKey] {
         issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .duplicate(existing))
         continue
@@ -227,6 +231,10 @@ final class HotKeys {
           localized: "\(action) (\(shortcut)) needs Command, Option, or Control.",
           table: table, bundle: bundle, locale: locale)
       }
+    case .reserved:
+      return String(
+        localized: "\(action) (\(shortcut)) is a common macOS shortcut and cannot be used globally.",
+        table: table, bundle: bundle, locale: locale)
     case .duplicate(let other):
       let otherName = actionName(for: other, table: table, bundle: bundle, locale: locale)
       return String(

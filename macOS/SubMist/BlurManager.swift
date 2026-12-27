@@ -140,7 +140,7 @@ final class BlurManager {
   func setHotKey(_ hotKey: HotKey?, for action: HotKeyAction, notify: Bool = true) -> HotKeyIssue? {
     if hotKeysSuspended { setHotKeysSuspended(false) }
     if let issue = hotKeys?.set(hotKey, for: action, in: hotKeyBindings) {
-      if hotKeys?.isRegistered(action) != true {
+      if hotKeyBindings[action] != nil && hotKeys?.isRegistered(action) != true {
         hotKeyIssues[action] = issue
       }
       if notify { notifyHotKeyIssues([issue]) }

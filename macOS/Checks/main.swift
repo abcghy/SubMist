@@ -281,9 +281,17 @@ setbuf(stdout, nil)
   // Shortcut validation, conflict preservation, reload, and persistence
   let invalid = HotKey(keyCode: 11, modifiers: [])
   let bareF17 = HotKey(keyCode: 64, modifiers: [])
+  let reservedCmdW = HotKey(keyCode: 13, modifiers: [.command])
   check(manager.setHotKey(invalid, for: .toggleBlur)?.kind == .invalid, "rejects shortcut without primary modifier")
+  check(manager.setHotKey(reservedCmdW, for: .toggleBlur)?.kind == .reserved, "rejects reserved common Command shortcut")
   check(manager.setHotKey(bareF17, for: .peek)?.kind == .invalid, "rejects bare function key for hold-to-peek")
   check(manager.setHotKey(bareF17, for: .toggleBlur) == nil, "allows bare function key for one-shot toggle")
+  // Rejecting a conflict while an action is unset must not leave a sticky issue in hotKeyIssues.
+  check(manager.setHotKey(nil, for: .drawArea) == nil, "clearing drawArea shortcut succeeds")
+  check(
+    manager.setHotKey(HotKeyBindings.standard.peek, for: .drawArea)?.kind == .duplicate(.peek),
+    "rejects conflicting assignment for unset action")
+  check(manager.hotKeyIssues[.drawArea] == nil, "rejected conflict on unset action leaves no persistent issue")
   manager.resetHotKeys()
 
   // Trying to bind toggleBlur to peek's key must reject AND keep the existing valid bindings across reloads.

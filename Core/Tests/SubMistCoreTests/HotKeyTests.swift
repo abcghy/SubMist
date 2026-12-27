@@ -80,3 +80,19 @@ import Testing
   let decodedConflicting = try JSONDecoder().decode(HotKeyBindings.self, from: conflictingLegacy)
   #expect(decodedConflicting.drawArea == nil)
 }
+
+@Test func rejectsReservedCommonCommandShortcuts() {
+  var bindings = HotKeyBindings.standard
+  let original = bindings
+  for keyCode: UInt32 in [12, 13, 8, 9, 7, 6, 0, 1, 4, 46, 43] {  // Q, W, C, V, X, Z, A, S, H, M, ,
+    let reserved = HotKey(keyCode: keyCode, modifiers: [.command])
+    #expect(reserved.isReservedCommonShortcut)
+    let issue = bindings.update(reserved, for: .toggleBlur)
+    #expect(issue?.kind == .reserved)
+    #expect(bindings == original)
+  }
+  // Adding Option or Shift with Command is allowed.
+  let cmdOptW = HotKey(keyCode: 13, modifiers: [.command, .option])
+  #expect(!cmdOptW.isReservedCommonShortcut)
+  #expect(bindings.validate(cmdOptW, for: .toggleBlur) == nil)
+}
