@@ -34,4 +34,17 @@ public enum OverlayStacking: Equatable, Sendable {
     let covered = windows[..<playerIndex].contains { $0.id != overlay && $0.isNormalLevel && $0.frame.overlaps(area) }
     return covered ? .directlyAbovePlayer : .floating
   }
+
+  /// True when the player is off-screen or another ordinary window in front of it covers the blur bar or toolbar.
+  public static func isToolbarBlocked(
+    windows: [WindowSnapshot], player: Int, ownWindowIDs: Set<Int>, area: Rect, toolbar: Rect? = nil
+  ) -> Bool {
+    guard let playerIndex = windows.firstIndex(where: { $0.id == player }) else { return true }
+    return windows[..<playerIndex].contains { window in
+      guard window.isNormalLevel, !ownWindowIDs.contains(window.id) else { return false }
+      if window.frame.overlaps(area) { return true }
+      if let toolbar, window.frame.overlaps(toolbar) { return true }
+      return false
+    }
+  }
 }

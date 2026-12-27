@@ -48,24 +48,60 @@ final class BlurManager {
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
-      NSWorkspace.didTerminateApplicationNotification,
+      NSWorkspace.didTerminateApplicationNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
     ] {
       observers.append(
         center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
     }
     // Clicks and drags in other apps are when windows move or change order. Watching the mouse needs no permission.
     if let monitor = NSEvent.addGlobalMonitorForEvents(
-      matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: { [weak self] _ in MainActor.assumeIsolated { self?.hurry() } })
+      matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
+      handler: { [weak self] event in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.hurry()
+          if event.type == .leftMouseDown {
+            self.forwardPointerClick()
+          }
+        }
+      })
     {
       observers.append(monitor)
+    }
+    // Mouse movement fires only while the user actually moves the pointer, so idle video playback uses zero extra CPU.
+    if let moveMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.mouseMoved],
+      handler: { [weak self] _ in
+        MainActor.assumeIsolated { self?.forwardPointerMove() }
+      })
+    {
+      observers.append(moveMonitor)
+    }
+    // Local monitors catch pointer movement and clicks over our own toolbar, popover, and adjust panels.
+    if let localMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.mouseMoved, .leftMouseDown],
+      handler: { [weak self] event in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          if event.type == .mouseMoved {
+            self.forwardPointerMove()
+          } else if event.type == .leftMouseDown {
+            self.forwardPointerClick()
+          }
+        }
+        return event
+      })
+    {
+      observers.append(localMonitor)
     }
     setupHotKeys()
   }
 
   func drawArea() {
+    for blur in blurs where blur.isAdjusting { blur.isAdjusting = false }
     picker.begin { [weak self] area in
       guard let self, let area else { return }
-      add(area)
+      add(area, animatedFromSelection: true)
     }
   }
 
@@ -143,22 +179,55 @@ final class BlurManager {
   }
 
   /// Blurs `area` of the window under it. One app has one blur, so drawing again replaces it.
-  func add(_ area: Rect) {
+  func add(_ area: Rect, animatedFromSelection: Bool = false) {
     let windows = WindowList.onScreen().filter { $0.owner != Int(getpid()) }
     guard let player = PlayerTracker.window(under: area, in: windows) else {
       NSSound.beep()
       return
     }
     for old in blurs where old.owner == player.owner { remove(old) }
-    let blur = AppBlur(area: area, player: player)
-    blur.onAreaChange = { [weak self] in self?.refresh() }
+    let blur = AppBlur(area: area, player: player, style: style, strength: strength)
+    blur.onStateChange = { [weak self] in self?.refresh() }
+    blur.onPeekChange = { [weak self] peeking in
+      guard let self else { return }
+      if peeking { beginPeek(source: .toolbar) } else { endPeek(source: .toolbar) }
+    }
+    blur.onStyleChange = { [weak self] next in self?.style = next }
+    blur.onStrengthChange = { [weak self] next in self?.strength = next }
+    blur.onRedrawRequested = { [weak self] in self?.drawArea() }
     blurs.append(blur)
     isEnabled = true
+    if animatedFromSelection {
+      blur.panel.animateFromSelection()
+    }
   }
 
   func refresh() {
     fastUntil = Date().addingTimeInterval(0.4)
     tick()
+  }
+
+  private func forwardPointerMove() {
+    guard isEnabled, !blurs.isEmpty, picker.panels.isEmpty else { return }
+    let point = currentPointer()
+    let now = ProcessInfo.processInfo.systemUptime
+    for blur in blurs {
+      blur.handlePointerMoved(point, now: now)
+    }
+  }
+
+  private func forwardPointerClick() {
+    guard !blurs.isEmpty, picker.panels.isEmpty else { return }
+    let point = currentPointer()
+    let now = ProcessInfo.processInfo.systemUptime
+    for blur in blurs {
+      blur.handlePointerClicked(point, now: now)
+    }
+  }
+
+  private func currentPointer() -> Point {
+    let origin = Rect(appKit: NSRect(origin: NSEvent.mouseLocation, size: .zero))
+    return Point(x: origin.x, y: origin.y)
   }
 
   private func setupHotKeys() {
@@ -183,7 +252,7 @@ final class BlurManager {
   }
 
   private func applyPeek() {
-    for blur in blurs { blur.panel.setPeeking(isPeeking) }
+    for blur in blurs { blur.setPeeking(isPeeking) }
   }
 
   private func hurry() {

@@ -2,41 +2,131 @@ import AppKit
 import Observation
 import SubMistCore
 
-/// The blur over one app's player window.
+/// The blur over one app's player window, along with its hover toolbar and adjust frame.
 @MainActor
 @Observable
 final class AppBlur: Identifiable {
+  /// Avoids a retain cycle because `CADisplayLink` strongly holds its target until invalidated.
+  @MainActor
+  private final class BounceProxy: NSObject {
+    weak var blur: AppBlur?
+    init(blur: AppBlur) { self.blur = blur }
+    @objc func tick(_ link: CADisplayLink) { blur?.advanceBounce(link) }
+  }
+
   let appName: String
   let owner: Int
-  var isShown = true
-  var isAdjusting = false
+  var isShown = true {
+    didSet {
+      guard isShown != oldValue else { return }
+      if !isShown {
+        isAdjusting = false
+        hide()
+      }
+      onStateChange?()
+    }
+  }
+  var isAdjusting = false {
+    didSet {
+      guard isAdjusting != oldValue else { return }
+      handleAdjustingChanged()
+      onStateChange?()
+    }
+  }
 
   @ObservationIgnored let panel = BlurPanel()
   @ObservationIgnored private(set) var adjustPanel: AdjustPanel?
+  @ObservationIgnored private(set) var toolbarPanel: ToolbarPanel!
   @ObservationIgnored private(set) var area: RelativeArea
   @ObservationIgnored private var tracker: PlayerTracker
   @ObservationIgnored private var playerFrame: Rect
   @ObservationIgnored private var lastRemembered = Date.distantPast
+  @ObservationIgnored private var currentVisibleArea: Rect
+  @ObservationIgnored private var liveDragArea: Rect?
+  @ObservationIgnored private var isDraggingAdjust = false
+  @ObservationIgnored private var isToolbarBlocked = false
+  @ObservationIgnored private var lastStyle: BlurStyle
+  @ObservationIgnored private var lastStrength: BlurStrength
+  @ObservationIgnored private var lastPeeking = false
+  @ObservationIgnored private var lastWindows: [WindowSnapshot] = []
+  @ObservationIgnored private var lastPlayerID: Int
+
+  @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
+  @ObservationIgnored private var hoverTimer: Timer?
+  @ObservationIgnored private var bounceX = SpringValue(value: 0)
+  @ObservationIgnored private var bounceY = SpringValue(value: 0)
+  @ObservationIgnored private var bounceTargetSize: Size?
+  @ObservationIgnored private var bounceDisplayLink: CADisplayLink?
+  @ObservationIgnored private var bounceLastTimestamp: CFTimeInterval?
+
+  @ObservationIgnored var onStateChange: (() -> Void)?
+  @ObservationIgnored var onPeekChange: ((Bool) -> Void)?
+  @ObservationIgnored var onStyleChange: ((BlurStyle) -> Void)?
+  @ObservationIgnored var onStrengthChange: ((BlurStrength) -> Void)?
+  @ObservationIgnored var onRedrawRequested: (() -> Void)?
 
   nonisolated var id: Int { owner }
 
-  init(area: Rect, player: WindowSnapshot) {
+  init(area: Rect, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium) {
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
     appName = app?.localizedName ?? "?"
     self.area = RelativeArea(area, in: player.frame)
     playerFrame = player.frame
+    currentVisibleArea = area
+    lastStyle = style
+    lastStrength = strength
+    lastPlayerID = player.id
     let windows = WindowList.initialWindows(safariOwner: app?.bundleIdentifier == "com.apple.Safari" ? player.owner : nil)
     tracker = PlayerTracker(
       player: player, existing: windows.ids, screens: NSScreen.screens.map { Rect(appKit: $0.frame) },
       safariOffScreen: windows.safariOffScreen)
+
+    toolbarPanel = ToolbarPanel(
+      style: style,
+      strength: strength,
+      callbacks: ToolbarPanel.Callbacks(
+        onPeekChange: { [weak self] peeking in self?.onPeekChange?(peeking) },
+        onAdjust: { [weak self] in self?.isAdjusting = true },
+        onClose: { [weak self] in self?.isShown = false },
+        onRedraw: { [weak self] in
+          guard let self else { return }
+          isAdjusting = false
+          onRedrawRequested?()
+        },
+        onResetDefault: { [weak self] in self?.resetToDefaultPosition() },
+        onDone: { [weak self] in self?.isAdjusting = false },
+        onStyleChange: { [weak self] style in self?.onStyleChange?(style) },
+        onStrengthChange: { [weak self] strength in self?.onStrengthChange?(strength) },
+        onPopoverVisibilityChange: { [weak self] _ in self?.refreshHoverAfterControlChange() }
+      )
+    )
   }
 
-  var isRunning: Bool { NSRunningApplication(processIdentifier: pid_t(owner)).map { !$0.isTerminated } ?? false }
+  var isRunning: Bool {
+    if let app = NSRunningApplication(processIdentifier: pid_t(owner)) {
+      return !app.isTerminated
+    }
+    return kill(pid_t(owner), 0) == 0 || errno == EPERM
+  }
+
+  var ownWindowIDs: Set<Int> {
+    var ids: Set<Int> = [panel.windowNumber]
+    ids.formUnion(toolbarPanel.ownWindowIDs)
+    if let adjustPanel { ids.formUnion(adjustPanel.ownWindowIDs) }
+    ids.remove(-1)
+    return ids
+  }
 
   /// Puts the blur where it belongs. Returns true when the player has moved since the last call.
   @discardableResult
   func update(windows: [WindowSnapshot], enabled: Bool, peeking: Bool = false, style: BlurStyle, strength: BlurStrength) -> Bool {
+    lastStyle = style
+    lastStrength = strength
+    lastPeeking = peeking
+    lastWindows = windows
+    toolbarPanel.sync(style: style, strength: strength, isPeeking: peeking)
+
     let screens = NSScreen.screens.map { Rect(appKit: $0.frame) }
     guard enabled, isShown, let player = tracker.locate(onScreen: windows, screens: screens, existing: WindowList.existingIDs) else {
       hide()
@@ -48,17 +138,209 @@ final class AppBlur: Identifiable {
     }
     let moved = player.frame != playerFrame
     playerFrame = player.frame
-    let visible = area.resolved(in: player.frame)
+    lastPlayerID = player.id
+
+    let visible = liveDragArea ?? area.resolved(in: player.frame)
+    currentVisibleArea = visible
     panel.cover(visible, style: style, strength: strength)
     stack(over: player, area: visible, windows: windows)
     panel.setPeeking(peeking)
-    if isAdjusting { showAdjustPanel(visible) } else { adjustPanel?.orderOut(nil) }
+    panel.setAdjusting(isAdjusting)
+
+    isToolbarBlocked = OverlayStacking.isToolbarBlocked(
+      windows: windows, player: player.id, ownWindowIDs: ownWindowIDs, area: visible, toolbar: toolbarPanel.visibleToolbarFrame)
+
+    if isAdjusting {
+      showAdjustPanel(visible, becomeKey: false)
+      if !isDraggingAdjust {
+        toolbarPanel.show(mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+      }
+    } else {
+      adjustPanel?.orderOut(nil)
+      if isToolbarBlocked {
+        hoverMachine.setBlocked(true)
+        cancelHoverTimer()
+        applyHoverPhase()
+      } else if moved && toolbarPanel.isVisible {
+        toolbarPanel.reposition(bar: visible, screen: screenForToolbar(), playerBounds: playerFrame)
+      }
+    }
     return moved
   }
 
+  func setPeeking(_ peeking: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
+    lastPeeking = peeking
+    panel.setPeeking(peeking)
+    toolbarPanel.sync(style: lastStyle, strength: lastStrength, isPeeking: peeking)
+    if !isAdjusting {
+      let mouse = currentPointer()
+      hoverMachine.setPeeking(
+        peeking, pointer: mouse, at: now, bar: currentVisibleArea, toolbar: toolbarPanel.visibleToolbarFrame,
+        popover: toolbarPanel.visiblePopoverFrame, isBlocked: isToolbarBlocked)
+      applyHoverPhase()
+      scheduleHoverTimer(now: now)
+    }
+  }
+
+  func handlePointerMoved(_ point: Point, now: Double = ProcessInfo.processInfo.systemUptime) {
+    guard isShown, panel.isVisible, !isAdjusting else { return }
+    hoverMachine.pointerMoved(
+      to: point, at: now, bar: currentVisibleArea, toolbar: toolbarPanel.visibleToolbarFrame,
+      popover: toolbarPanel.visiblePopoverFrame, isBlocked: isToolbarBlocked, isPeeking: lastPeeking)
+    applyHoverPhase()
+    scheduleHoverTimer(now: now)
+  }
+
+  func handlePointerClicked(_ point: Point, now: Double = ProcessInfo.processInfo.systemUptime) {
+    if isAdjusting {
+      let onAdjust = adjustPanel.map { Rect(appKit: $0.frame).contains(point) } ?? false
+      let onToolbar = toolbarPanel.visibleToolbarFrame?.contains(point) ?? false
+      if !onAdjust && !onToolbar {
+        isAdjusting = false
+      }
+      return
+    }
+    if toolbarPanel.isStylePopoverOpen {
+      let onPopover = toolbarPanel.visiblePopoverFrame?.contains(point) ?? false
+      let onToolbar = toolbarPanel.visibleToolbarFrame?.contains(point) ?? false
+      if !onPopover && !onToolbar {
+        toolbarPanel.setStylePopoverOpen(false)
+      }
+    }
+    guard isShown, panel.isVisible else { return }
+    hoverMachine.pointerClicked(
+      at: point, at: now, bar: currentVisibleArea, toolbar: toolbarPanel.visibleToolbarFrame,
+      popover: toolbarPanel.visiblePopoverFrame)
+    applyHoverPhase()
+    scheduleHoverTimer(now: now)
+  }
+
+  /// Advances the hover state machine to `now` (used by the timer and automated checks).
+  func advanceHover(to now: Double) {
+    guard isShown, panel.isVisible, !isAdjusting else {
+      cancelHoverTimer()
+      return
+    }
+    hoverMachine.advance(to: now)
+    applyHoverPhase()
+    scheduleHoverTimer(now: now)
+  }
+
   func hide() {
+    stopBounceAnimation()
+    liveDragArea = nil
+    isDraggingAdjust = false
+    cancelHoverTimer()
+    hoverMachine.dismiss()
+    panel.setHintOpacity(0)
+    panel.setAdjusting(false)
     if panel.isVisible { panel.orderOut(nil) }
     adjustPanel?.orderOut(nil)
+    toolbarPanel.hide(immediate: true)
+  }
+
+  func resetToDefaultPosition() {
+    stopBounceAnimation()
+    liveDragArea = nil
+    let target = RelativeArea.defaultArea(in: playerFrame)
+    area = RelativeArea(target, in: playerFrame)
+    currentVisibleArea = target
+    panel.cover(target, style: lastStyle, strength: lastStrength)
+    if isAdjusting {
+      adjustPanel?.cover(target, playerFrame: playerFrame)
+      toolbarPanel.show(mode: .adjust, bar: target, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+    }
+    onStateChange?()
+  }
+
+  func nudge(dx: Double, dy: Double) {
+    stopBounceAnimation()
+    liveDragArea = nil
+    let next = currentVisibleArea.nudged(dx: dx, dy: dy, within: playerFrame)
+    area = RelativeArea(next, in: playerFrame)
+    currentVisibleArea = next
+    panel.cover(next, style: lastStyle, strength: lastStrength)
+    adjustPanel?.cover(next, playerFrame: playerFrame)
+    if isAdjusting && !isDraggingAdjust {
+      toolbarPanel.show(mode: .adjust, bar: next, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+    }
+    onStateChange?()
+  }
+
+  private func handleAdjustingChanged() {
+    stopBounceAnimation()
+    liveDragArea = nil
+    isDraggingAdjust = false
+    cancelHoverTimer()
+    hoverMachine.dismiss()
+    panel.setHintOpacity(0)
+    panel.setAdjusting(isAdjusting)
+
+    if isAdjusting && isShown && panel.isVisible {
+      let visible = area.resolved(in: playerFrame)
+      currentVisibleArea = visible
+      showAdjustPanel(visible, becomeKey: true)
+      toolbarPanel.show(mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+    } else {
+      adjustPanel?.orderOut(nil)
+      toolbarPanel.hide()
+    }
+  }
+
+  private func applyHoverPhase() {
+    guard !isAdjusting else { return }
+    switch hoverMachine.phase {
+    case .idle:
+      panel.setHintOpacity(0)
+      toolbarPanel.hide()
+    case .hint:
+      panel.setHintOpacity(0.45)
+      toolbarPanel.hide()
+    case .visible(let anchorX):
+      let screen = screenForToolbar()
+      let estimatedSize = Size(width: 240, height: ToolbarLayout.toolbarHeight)
+      let proposed = ToolbarLayout.compute(
+        bar: currentVisibleArea, toolbarSize: estimatedSize, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
+      let blocked = OverlayStacking.isToolbarBlocked(
+        windows: lastWindows, player: lastPlayerID, ownWindowIDs: ownWindowIDs, area: currentVisibleArea, toolbar: proposed.frame)
+      if blocked {
+        isToolbarBlocked = true
+        hoverMachine.setBlocked(true)
+        cancelHoverTimer()
+        panel.setHintOpacity(0)
+        toolbarPanel.hide()
+        return
+      }
+      panel.setHintOpacity(lastPeeking ? 0 : 0.30)
+      toolbarPanel.show(mode: .hover, bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
+    }
+  }
+
+  private func scheduleHoverTimer(now: Double) {
+    cancelHoverTimer()
+    guard let deadline = hoverMachine.nextDeadline else { return }
+    let delay = max(0.005, deadline - now)
+    let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.advanceHover(to: ProcessInfo.processInfo.systemUptime)
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    hoverTimer = timer
+  }
+
+  private func cancelHoverTimer() {
+    hoverTimer?.invalidate()
+    hoverTimer = nil
+  }
+
+  private func refreshHoverAfterControlChange() {
+    guard hoverMachine.phase.isVisible else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    hoverMachine.pointerMoved(
+      to: currentPointer(), at: now, bar: currentVisibleArea, toolbar: toolbarPanel.visibleToolbarFrame,
+      popover: toolbarPanel.visiblePopoverFrame, isBlocked: isToolbarBlocked, isPeeking: lastPeeking)
+    scheduleHoverTimer(now: now)
   }
 
   private func stack(over player: WindowSnapshot, area: Rect, windows: [WindowSnapshot]) {
@@ -88,19 +370,124 @@ final class AppBlur: Identifiable {
     }
   }
 
-  private func showAdjustPanel(_ visible: Rect) {
+  private func showAdjustPanel(_ visible: Rect, becomeKey: Bool) {
     let adjust =
       adjustPanel
-      ?? AdjustPanel { [weak self] from, edges, dx, dy in
-        guard let self else { return }
-        let changed = from.dragged(edges, dx: dx, dy: dy, within: playerFrame)
-        area = RelativeArea(changed, in: playerFrame)
-        adjustPanel?.cover(changed)
-        onAreaChange?()
-      }
+      ?? AdjustPanel(
+        callbacks: AdjustPanel.Callbacks(
+          onDrag: { [weak self] from, edges, dx, dy in
+            guard let self else { return DragResult(rect: from, snappedCenterX: false) }
+            stopBounceAnimation()
+            let result = from.draggedWithFeedback(edges, dx: dx, dy: dy, within: playerFrame)
+            liveDragArea = result.rect
+            currentVisibleArea = result.rect
+            panel.cover(result.rect, style: lastStyle, strength: lastStrength)
+            adjustPanel?.cover(result.rect, playerFrame: playerFrame)
+            return result
+          },
+          onDragEnd: { [weak self] current, _ in
+            guard let self else { return }
+            let clamped = current.clamped(within: playerFrame)
+            let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if !reducedMotion && (abs(clamped.x - current.x) > 0.5 || abs(clamped.y - current.y) > 0.5) {
+              startBounceBack(from: current, to: clamped)
+            } else {
+              liveDragArea = nil
+              area = RelativeArea(clamped, in: playerFrame)
+              currentVisibleArea = clamped
+              panel.cover(clamped, style: lastStyle, strength: lastStrength)
+              adjustPanel?.cover(clamped, playerFrame: playerFrame)
+              onStateChange?()
+            }
+          },
+          onDragActiveChange: { [weak self] active in
+            guard let self else { return }
+            isDraggingAdjust = active
+            if active {
+              toolbarPanel.hide()
+            } else if isAdjusting {
+              toolbarPanel.show(
+                mode: .adjust, bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+            }
+          },
+          onNudge: { [weak self] dx, dy in self?.nudge(dx: dx, dy: dy) },
+          onDone: { [weak self] in self?.isAdjusting = false }
+        )
+      )
     adjustPanel = adjust
-    adjust.cover(visible)
+    adjust.cover(visible, playerFrame: playerFrame, becomeKey: becomeKey)
   }
 
-  @ObservationIgnored var onAreaChange: (() -> Void)?
+  private func startBounceBack(from: Rect, to: Rect) {
+    stopBounceAnimation()
+    area = RelativeArea(to, in: playerFrame)
+    bounceX.snap(to: from.x)
+    bounceY.snap(to: from.y)
+    bounceX.setTarget(to.x, duration: 0.40, bounce: 0.18, reducedMotion: false)
+    bounceY.setTarget(to.y, duration: 0.40, bounce: 0.18, reducedMotion: false)
+    bounceTargetSize = Size(width: to.width, height: to.height)
+    bounceLastTimestamp = nil
+    guard let contentView = panel.contentView else {
+      liveDragArea = nil
+      return
+    }
+    let link = contentView.displayLink(target: BounceProxy(blur: self), selector: #selector(BounceProxy.tick(_:)))
+    link.add(to: .main, forMode: .common)
+    bounceDisplayLink = link
+  }
+
+  private func advanceBounce(_ link: CADisplayLink) {
+    let rawDT = bounceLastTimestamp.map { link.timestamp - $0 } ?? (link.targetTimestamp - link.timestamp)
+    bounceLastTimestamp = link.timestamp
+    let dt = max(1.0 / 240, min(rawDT, 0.1))
+    bounceX.step(dt: dt)
+    bounceY.step(dt: dt)
+    guard let size = bounceTargetSize else {
+      stopBounceAnimation()
+      return
+    }
+    let frame = Rect(x: bounceX.value, y: bounceY.value, width: size.width, height: size.height)
+    liveDragArea = frame
+    currentVisibleArea = frame
+    panel.cover(frame, style: lastStyle, strength: lastStrength)
+    if isAdjusting {
+      adjustPanel?.cover(frame, playerFrame: playerFrame)
+      if !isDraggingAdjust {
+        toolbarPanel.reposition(bar: frame, screen: screenForToolbar(), playerBounds: playerFrame)
+      }
+    }
+    if bounceX.isSettled && bounceY.isSettled {
+      stopBounceAnimation()
+      liveDragArea = nil
+      onStateChange?()
+    }
+  }
+
+  private func stopBounceAnimation() {
+    bounceDisplayLink?.invalidate()
+    bounceDisplayLink = nil
+    bounceLastTimestamp = nil
+    bounceTargetSize = nil
+  }
+
+  private func screenForToolbar() -> Rect {
+    let screens = NSScreen.screens
+    let center = Point(x: currentVisibleArea.midX, y: currentVisibleArea.midY)
+    let matched =
+      screens.first { Rect(appKit: $0.frame).contains(center) }
+      ?? screens.first { Rect(appKit: $0.frame).overlaps(currentVisibleArea) }
+      ?? NSScreen.main
+      ?? screens.first
+    guard let matched else { return Rect(x: 0, y: 0, width: 1920, height: 1080) }
+    let full = Rect(appKit: matched.frame)
+    let visible = Rect(appKit: matched.visibleFrame)
+    // In fullscreen spaces the player covers the menu bar; on the desktop, keep the toolbar clear of the menu bar and Dock.
+    let coversMenuBar = playerFrame.y <= full.y + 2 && playerFrame.height >= full.height - 2
+    return coversMenuBar ? full : visible
+  }
+
+  private func currentPointer() -> Point {
+    let origin = Rect(appKit: NSRect(origin: NSEvent.mouseLocation, size: .zero))
+    return Point(x: origin.x, y: origin.y)
+  }
 }
