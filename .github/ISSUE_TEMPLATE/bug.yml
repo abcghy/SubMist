@@ -1,0 +1,32 @@
+name: 问题反馈 / Bug report
+description: 模糊的位置不对、闪烁、看得见字幕等 / Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 怎么操作会出现，本来应该怎样。截图请先遮掉隐私内容。/ Steps, and what you expected. Hide anything private in screenshots.
+    validations: { required: true }
+  - type: input
+    id: player
+    attributes:
+      label: 播放器或浏览器 / Player or browser
+      placeholder: "IINA 1.4, Chrome + bilibili.com"
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 播放方式 / Mode
+      options: ["窗口 / Window", "全屏 / Full screen", "都有 / Both"]
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本和芯片 / macOS version and chip
+      placeholder: "26.7, M3"
+    validations: { required: true }
+  - type: input
+    id: more
+    attributes:
+      label: SubMist 版本、模糊样式、显示器数量 / SubMist version, blur style, number of displays
