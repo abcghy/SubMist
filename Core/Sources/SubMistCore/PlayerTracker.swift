@@ -8,7 +8,13 @@ public struct PlayerTracker: Sendable {
 
   public let owner: Int
   public private(set) var player: Int
+  /// Windows that were there before, so they cannot be the player's full screen window.
   private var known: Set<Int>
+  /// Seen for the first time in the last call of `remember`. Not known yet: it may be the full screen window, because
+  /// Safari shows it together with the old one for a moment.
+  private var recent: Set<Int> = []
+  /// The full screen window now used instead of `player`. It never becomes a known one while it exists.
+  private var standIn: Int?
 
   /// - Parameter existing: every window that exists now, including those off screen.
   public init(player: WindowSnapshot, existing: Set<Int>) {
@@ -17,9 +23,13 @@ public struct PlayerTracker: Sendable {
     known = existing
   }
 
-  /// Call now and then while the player is visible, so windows opened later can be told apart from old ones.
+  /// Call every few seconds while the player is visible, so windows opened later can be told apart from old ones.
+  /// Entering full screen has to take less time than there is between two calls.
   public mutating func remember(existing: Set<Int>) {
-    known = existing
+    if let standIn, !existing.contains(standIn) { self.standIn = nil }
+    let candidates = existing.subtracting([standIn].compactMap { $0 })
+    known = candidates.intersection(known.union(recent))
+    recent = candidates.subtracting(known)
   }
 
   /// - Parameters:
@@ -35,10 +45,14 @@ public struct PlayerTracker: Sendable {
     if !all.contains(player) {
       player = newcomer.id
       known = all
+      recent = []
+      standIn = nil
       return newcomer
     }
     // The player still exists but is off screen. Only a full screen window can be standing in for it.
-    return screens.contains { newcomer.frame.width >= $0.width && newcomer.frame.height >= $0.height * 0.85 } ? newcomer : nil
+    guard screens.contains(where: { newcomer.frame.width >= $0.width && newcomer.frame.height >= $0.height * 0.85 }) else { return nil }
+    standIn = newcomer.id
+    return newcomer
   }
 
   /// The frontmost window under the area the user has drawn.
