@@ -21,7 +21,7 @@ macOS/Checks/run.sh   # 约 40 秒，屏幕上会闪过一些窗口
 ## 规则
 
 - 任务以 GitHub Issue 为准。动手前先读对应 Issue 的完成标准和评论，做完逐条核对，没验证的如实写明。
-- 每个任务开一个分支，通过 PR 合并，CI 必须全绿。
+- 每个任务开一个分支，通过 PR 合并，“All checks” 必须通过。CI 只检查受改动影响的部分，只用 Intel 的 macOS 机器，因为苹果芯片的经常排不上队；苹果芯片上靠本机跑 `macOS/Checks/run.sh`。
 - 改动模糊窗口、跟随或样式后，必须跑 `macOS/Checks/run.sh`，并亲眼看它生成的 `legibility.png`，人眼比 OCR 更容易认出字。
 - `Core/` 不引入任何平台框架（AppKit、Vision、CoreGraphics 等）。能写成纯逻辑的判断都放进 Core，并写测试。
 - 私有 API 只用于可调强度的高斯模糊，集中在一个文件里，不可用时必须能退回公开 API 的样式。

@@ -8,19 +8,45 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the running checks of its pull request. Every commit on main is checked.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.diff.outputs.core }}
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Check everything when the comparison is impossible, for example after a forced push.
+          files=$(git diff --name-only "$BASE...HEAD") || files=.github/
+          echo "$files"
+          changed() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
+          echo "core=$(changed '^(Core|\.github)/')" >> "$GITHUB_OUTPUT"
+          echo "app=$(changed '^(Core|macOS|\.github)/')" >> "$GITHUB_OUTPUT"
+
   core:
     name: Core (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2025] # macOS runs these tests in the app job
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,18 +60,24 @@ jobs:
       - run: swift --version
       - run: swift test --package-path Core
 
+  # Intel machines start within seconds. The Apple silicon ones often take 5 to 15 minutes or never start.
+  # Apple silicon is still compiled here, but only run by developers, with macOS/Checks/run.sh.
   app:
     name: macOS app (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel # also covers Intel; the Apple silicon macOS 15 machines were often unavailable
-            xcode: "26.3" # the default there is older and lacks the macOS 26 SDK
-          - os: macos-26
+          - os: macos-26-intel
             xcode: "26.6"
+            archs: arm64 x86_64
+          - os: macos-15-intel
+            xcode: "26.3" # the default there is older and lacks the macOS 26 SDK
+            archs: x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -56,8 +88,26 @@ jobs:
         run: >
           xcodebuild build -project macOS/SubMist.xcodeproj -scheme SubMist
           -configuration Release -destination 'generic/platform=macOS' -derivedDataPath macOS/build -quiet
+          ARCHS='${{ matrix.archs }}'
       - name: Check that it starts
         run: |
-          open macOS/build/Build/Products/Release/SubMist.app
+          app=macOS/build/Build/Products/Release/SubMist.app
+          test "$(lipo -archs "$app/Contents/MacOS/SubMist" | xargs -n1 | sort | xargs)" = '${{ matrix.archs }}'
+          open "$app"
           sleep 5
           pgrep -x SubMist
+      - name: Test Core
+        if: matrix.os == 'macos-15-intel' # the faster of the two; most of the time goes into starting Xcode
+        run: swift test --package-path Core
+
+  # The one check that has to pass before merging. Jobs skipped by "Changes" count as passed.
+  all:
+    name: All checks
+    needs: [changes, core, app]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
