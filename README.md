@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 SubMist is a macOS menu bar app that blurs burned-in subtitles in any video, in any player or browser. It is made for people learning a language by watching videos whose subtitles cannot be turned off.
 
-> **Status: planning.** There is nothing to download yet. See the [roadmap](ROADMAP.md).
+> **Status: early development.** There is nothing to download yet. See the [roadmap](ROADMAP.md).
 
 ## Planned features
 
@@ -20,6 +20,10 @@ SubMist is a macOS menu bar app that blurs burned-in subtitles in any video, in 
 ## Platforms
 
 macOS 14 or later comes first. Windows and Linux may follow; the shared logic is kept free of macOS-only code for that reason. See [architecture](docs/ARCHITECTURE.md).
+
+## Building
+
+Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. Right now the app only shows a menu bar icon.
 
 ## License
 
