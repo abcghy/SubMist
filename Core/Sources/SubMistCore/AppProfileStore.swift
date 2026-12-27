@@ -22,7 +22,11 @@ public struct SavedAppProfile: Codable, Equatable, Sendable, Identifiable {
   }
 
   fileprivate var isValid: Bool {
-    if let referenceSize, !(referenceSize.width > 0 && referenceSize.height > 0) { return false }
+    if let referenceSize,
+      !(referenceSize.width.isFinite && referenceSize.height.isFinite && referenceSize.width > 0 && referenceSize.height > 0)
+    {
+      return false
+    }
     return !bundleIdentifier.isEmpty && !bundleIdentifier.contains("/") && area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0
       && area.x + area.width <= 1.0000001 && area.y + area.height <= 1.0000001
   }

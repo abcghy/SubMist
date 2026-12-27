@@ -63,6 +63,7 @@ gh workflow run players.yml --ref 分支名   # 在云端用真实的 Safari、Q
 - SwiftUI 的 `drawingGroup()` 在应用进程里用 Metal 渲染，在 CI 的 Intel 虚拟显卡上会触发 `Target device architecture is nil` 断言直接退出，只想先合成再加效果时用 `compositingGroup()`。
 - `Experiments/M0/players` 直接编译应用源码，但合并前的 CI 不编译它。改了应用类型的初始化参数要一起改，并手动跑一次“Real players”。
 - Vision 的语言列表里中文排第一时，日文整行认不出，连框都没有。要开自动检测语言。快速模式不支持中文和日文。
+- OCR 检查共用采样计数器。空画面也会采满五帧，慢机器上固定等待后仍可能有采样未完成。重置计数器前要等上一轮识别任务结束，否则后续的零采样检查会误报。
 
 ## Code Review Rules
 

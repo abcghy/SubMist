@@ -1382,10 +1382,24 @@ private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage 
   let aligned = resizing.area
   resetFrames([])
   resize("grow")
-  spin(1.6)
+  // A slow final capture can otherwise land after resetFrames and count against the cancellation check.
+  guard wait(ocrWaitLimit, until: { resizing.resizeTask != nil }) != nil, let scan = resizing.resizeTask else {
+    check(false, "empty automatic scan starts", ocrSummary())
+    return
+  }
+  var finished = false
+  Task { @MainActor in
+    await scan.value
+    finished = true
+  }
+  guard wait(ocrWaitLimit, until: { finished }) != nil else {
+    scan.cancel()
+    check(false, "empty automatic scan finishes", ocrSummary())
+    return
+  }
   check(
-    ocrState.withLock { $0.calls > 0 } && resizing.area == aligned && !manager.statusPanel.isVisible,
-    "empty automatic result keeps proportional coverage")
+    ocrState.withLock { $0.calls == ocr.frameCount } && resizing.area == aligned && !manager.statusPanel.isVisible,
+    "empty automatic result keeps proportional coverage", ocrSummary())
   resetFrames([])
   resize("grow")
   resizing.isAdjusting = true
@@ -1394,17 +1408,19 @@ private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage 
   resize("shrink")
   resizing.isShown = false
   spin(0.8)
-  check(ocrState.withLock { $0.calls == 0 }, "adjusting and hiding cancel pending scans")
+  check(ocrState.withLock { $0.calls == 0 }, "adjusting and hiding cancel pending scans", ocrSummary())
   manager.defaultResizeBehavior = .proportional
   manager.remove(resizing)
 
   // 1. Without screen recording permission, triggering OCR opens the guide and never invokes OCR capture.
+  resetFrames([])
   capture.allowed = false
   sendDetectHotKey()
   spin(0.3)
   check(
     manager.screenCapture.window?.isVisible == true && ocrState.withLock { $0.calls == 0 },
-    "detect hotkey requests screen recording guide before running OCR")
+    "detect hotkey requests screen recording guide before running OCR",
+    "guide=\(manager.screenCapture.window?.isVisible == true), \(ocrSummary())")
   manager.screenCapture.send(.dismissed)
   spin(0.2)
 

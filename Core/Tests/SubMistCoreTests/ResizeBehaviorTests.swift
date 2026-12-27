@@ -61,7 +61,9 @@ func resizeGeometry(_ behavior: ResizeBehavior) {
   app.referenceSize = window.size
   store.save(app)
   #expect(try reload() == store)
-  app.referenceSize = .init(width: 0, height: 50)
-  store.save(app)
-  #expect(store[app.id]?.referenceSize == window.size)
+  for invalid in [Size(width: 0, height: 50), Size(width: .infinity, height: 50), Size(width: 50, height: .infinity)] {
+    app.referenceSize = invalid
+    store.save(app)
+    #expect(store[app.id]?.referenceSize == window.size)
+  }
 }
