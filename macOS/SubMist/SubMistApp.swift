@@ -1,51 +1,97 @@
+import AppKit
+import Observation
 import SubMistCore
 import SwiftUI
 
+@MainActor
+@Observable
+final class AppModel {
+  let preferences: AppPreferences
+  let manager: BlurManager
+  let windows: AppWindows
+  @ObservationIgnored private var launchObserver: NSObjectProtocol?
+
+  init() {
+    let preferences = AppPreferences()
+    self.preferences = preferences
+    let manager = BlurManager(
+      screenCapture: ScreenCapturePermission(preferences: preferences),
+      profileFile: .standard,
+      onHotKeyIssues: { issues in
+        // Avoid blocking the first-launch guide with a modal alert; conflicts remain visible in the menu and Settings.
+        guard preferences.hasCompletedOnboarding else { return }
+        HotKeys.presentIssues(
+          issues, table: preferences.localizationTable, bundle: preferences.localizationBundle, locale: preferences.locale)
+      })
+    self.manager = manager
+    let windows = AppWindows(manager: manager, preferences: preferences)
+    self.windows = windows
+
+    launchObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didFinishLaunchingNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, !self.preferences.hasCompletedOnboarding else { return }
+        self.windows.openOnboarding()
+      }
+    }
+  }
+}
+
 @main
 struct SubMistApp: App {
-  @State private var manager = BlurManager(onHotKeyIssues: HotKeys.presentIssues)
+  @State private var app = AppModel()
 
   var body: some Scene {
     MenuBarExtra("SubMist", systemImage: "captions.bubble") {
-      BlurMenu(manager: manager)
+      BlurMenu(manager: app.manager, preferences: app.preferences, windows: app.windows)
+        .environment(\.locale, app.preferences.locale)
     }
   }
 }
 
 private struct BlurMenu: View {
   @Bindable var manager: BlurManager
+  let preferences: AppPreferences
+  let windows: AppWindows
+
+  private var showBlurBinding: Binding<Bool> {
+    Binding(
+      get: { !manager.blurs.isEmpty && manager.isEnabled },
+      set: { manager.isEnabled = $0 }
+    )
+  }
 
   var body: some View {
-    Button("Draw Area to Blur…") { manager.drawArea() }
+    Button(preferences.localized("Draw Area to Blur…")) { manager.drawArea() }
+    Toggle(preferences.localized("Show Blur"), isOn: showBlurBinding)
+      .disabled(manager.blurs.isEmpty)
     if !manager.hotKeyIssues.isEmpty {
-      Button("Global Shortcut Conflict…") {
-        let ordered = HotKeyAction.allCases.compactMap { manager.hotKeyIssues[$0] }
-        HotKeys.presentIssues(ordered)
+      Button(preferences.localized("Global Shortcut Conflict…")) {
+        windows.openSettings(tab: .shortcuts)
       }
     }
     if !manager.blurs.isEmpty {
-      Toggle("Show Blur", isOn: $manager.isEnabled)
       Divider()
       ForEach(manager.blurs) { blur in
-        Menu(blur.appName) { AppBlurMenu(blur: blur, manager: manager) }
+        Menu(blur.appName) { AppBlurMenu(blur: blur, manager: manager, preferences: preferences) }
       }
     }
     Divider()
-    Picker("Style", selection: $manager.style) {
-      if #available(macOS 26, *) { Text("Glass").tag(BlurStyle.glass) }
-      if PrivateGaussian.isAvailable { Text("Gaussian Blur").tag(BlurStyle.gaussian) }
-      Text("Solid Black").tag(BlurStyle.solid)
-    }
-    if manager.style == .gaussian {
-      Picker("Strength", selection: $manager.strength) {
-        Text("Light").tag(BlurStrength.light)
-        Text("Medium").tag(BlurStrength.medium)
-        Text("Strong").tag(BlurStrength.strong)
-      }
+    Menu(preferences.localized("Default Style for New Apps")) {
+      AppStylePickers(style: $manager.style, strength: $manager.strength, preferences: preferences)
     }
     Divider()
-    Text("SubMist \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-    Button("Quit SubMist") { NSApplication.shared.terminate(nil) }
+    Button(preferences.localized("Settings…")) {
+      windows.openSettings()
+    }
+    .keyboardShortcut(",")
+    Divider()
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    Text(preferences.localized("SubMist \(version)"))
+    Button(preferences.localized("Quit SubMist")) { NSApplication.shared.terminate(nil) }
       .keyboardShortcut("q")
   }
 }
@@ -53,10 +99,26 @@ private struct BlurMenu: View {
 private struct AppBlurMenu: View {
   @Bindable var blur: AppBlur
   let manager: BlurManager
+  let preferences: AppPreferences
 
   var body: some View {
-    Toggle("Show", isOn: $blur.isShown)
-    Toggle("Adjust Position", isOn: $blur.isAdjusting)
-    Button("Remove") { manager.remove(blur) }
+    Toggle(
+      preferences.localized("Show"),
+      isOn: Binding(
+        get: { blur.isShown },
+        set: { manager.setShown($0, for: blur) }
+      )
+    )
+    Toggle(
+      preferences.localized("Adjust Position"),
+      isOn: Binding(
+        get: { blur.isAdjusting },
+        set: { manager.setAdjusting($0, for: blur) }
+      )
+    )
+    Divider()
+    AppStylePickers(style: $blur.style, strength: $blur.strength, preferences: preferences)
+    Divider()
+    Button(preferences.localized("Remove")) { manager.remove(blur) }
   }
 }

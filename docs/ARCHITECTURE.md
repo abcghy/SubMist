@@ -12,11 +12,13 @@
 | `AreaEdit` | 拖动和缩放模糊区域时的边界和最小尺寸 |
 | `OverlayStacking` | 模糊该浮在最上面、排在播放器正上方，还是隐藏 |
 | `PlayerTracker` | 窗口列表变化后，哪个才是播放器窗口 |
+| `AppProfileStore` | 按软件标识匹配配置，验证版本、区域和重复记录 |
 | `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
 | `ToolbarLayout` | 工具栏（上方/下方/内部）、样式面板与尺寸提示的位置计算 |
+| `ScreenCapturePermissionFlow` | 录屏权限处于哪种状态，引导显示哪一页，什么时候才能向系统请求 |
 
-以后还会放进来的：配置和存储格式、按软件或网站匹配配置、从 OCR 结果判断哪些是字幕。
+以后还会放进来的：按网站匹配配置、从 OCR 结果判断哪些是字幕。
 
 CI 会在 macOS、Linux、Windows 上都编译并测试 Core，一旦混进平台专属代码就会失败。
 
@@ -38,16 +40,21 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | 文件 | 负责什么 |
 |---|---|
 | `SubMistApp` | 入口和菜单栏菜单 |
-| `BlurManager` | 管理所有模糊，决定多久检查一次窗口，保存样式设置 |
+| `BlurManager` | 管理所有模糊，决定多久检查一次窗口，管理新软件的默认样式和各软件的配置 |
+| `ProfileFile` | 在 Application Support/SubMist/profiles.json 读写本地配置 |
 | `AppBlur` | 一个软件的模糊：跟随播放器，执行 `OverlayStacking` 的结果 |
 | `BlurPanel` | 模糊窗口本身，鼠标点击会穿过它 |
 | `ToolbarPanel` | 非激活悬停工具栏、调整工具栏和样式面板 |
 | `AdjustPanel` | 调整位置时可以拖动的边框 |
 | `AreaPicker` | 画框 |
+| `ScreenCapturePermission` | 唯一向系统查询和请求权限的地方。识别字幕从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，别的功能不碰它 |
+| `ScreenCaptureGuide` | 录屏权限的引导页 |
 | `PrivateGaussian` | 唯一使用私有 API 的地方 |
 | `WindowList`、`ScreenGeometry` | 读取系统窗口列表，换算两套坐标 |
 
-**状态放在哪**：是否显示、是否偷看、用什么样式，只存在 `BlurManager` 里；每个软件自己的位置和是否在调整，存在 `AppBlur` 里。菜单、快捷键和工具栏都调用它们的同一套方法，窗口类（`…Panel`）只负责画和接收鼠标，不自己保存状态。
+**状态放在哪**：全局显示开关和偷看状态在 `BlurManager` 里。新软件沿用用户在“样式”页选的默认值，之后每个 `AppBlur` 单独管理位置、样式、强度和显示开关。画框和调整时，`BlurManager` 把这些值按软件标识写入本地文件。没有标识的软件只在本次运行有效。
+
+**如何恢复**：启动和切换软件时，为启用了模糊、还没有跟随窗口的软件选择前台第一个满足播放器尺寸的普通窗口，之后交给原有的 `PlayerTracker`。软件退出只移除窗口，用户选择移除才删除记录。配置版本为 1，无法读取时保留原文件，本次改动仅在内存中生效。以后按网站匹配时，可以在新版格式里新增独立的网站列表，找不到网站配置时仍按软件标识查询。
 
 **M1 剩下的功能放在哪**：
 

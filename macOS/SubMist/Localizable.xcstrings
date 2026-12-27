@@ -1,6 +1,5 @@
 {
   "sourceLanguage": "en",
-  "version": "1.0",
   "strings": {
     "%@ (%@) conflicts with a macOS system shortcut.": {
       "localizations": {
@@ -8,6 +7,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”（%@）与 macOS 系统快捷键冲突。"
+          }
+        }
+      }
+    },
+    "%@ (%@) is a common macOS shortcut and cannot be used globally.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）是 macOS 常用快捷键，不能设为全局快捷键。"
           }
         }
       }
@@ -32,6 +41,16 @@
         }
       }
     },
+    "%@ (%@) needs Command, Option, or Control, or a function key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）需要包含 Command、Option 或 Control，或使用功能键。"
+          }
+        }
+      }
+    },
     "%@ (%@) needs Command, Option, or Control.": {
       "localizations": {
         "zh-Hans": {
@@ -42,12 +61,12 @@
         }
       }
     },
-    "%@ (%@) needs Command, Option, or Control, or a function key.": {
+    "Active Blurred Apps": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”（%@）需要包含 Command、Option 或 Control，或使用功能键。"
+            "value": "正在模糊的软件"
           }
         }
       }
@@ -62,12 +81,62 @@
         }
       }
     },
+    "All blurs are currently hidden.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已全局隐藏所有模糊。"
+          }
+        }
+      }
+    },
+    "App settings could not be saved. Changes are temporary.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存软件配置，更改仅本次运行有效。"
+          }
+        }
+      }
+    },
+    "Approval is required in System Settings → Login Items.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要在“系统设置 → 登录项”中批准。"
+          }
+        }
+      }
+    },
+    "Apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件"
+          }
+        }
+      }
+    },
     "Area is too small, drag a bit larger": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "区域太小了，再拖大一点"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一步"
           }
         }
       }
@@ -82,12 +151,92 @@
         }
       }
     },
+    "Blur Style": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模糊样式"
+          }
+        }
+      }
+    },
+    "Blur hidden": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已隐藏模糊"
+          }
+        }
+      }
+    },
+    "Blur visible": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在显示模糊"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "取消"
+          }
+        }
+      }
+    },
+    "Clear shortcut for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除“%@”的快捷键"
+          }
+        }
+      }
+    },
+    "Click SubMist in the menu bar and choose “Draw Area to Blur…” (or press %@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击菜单栏中的 SubMist，选择“画出要模糊的区域…”（或按 %@）。"
+          }
+        }
+      }
+    },
+    "Click SubMist in the menu bar and choose “Draw Area to Blur…”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击菜单栏中的 SubMist，选择“画出要模糊的区域…”。"
+          }
+        }
+      }
+    },
+    "Click to record a new global shortcut.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击以录制新的全局快捷键。"
+          }
+        }
+      }
+    },
+    "Clicks pass straight through the blur to your video.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击会直接穿过模糊区域，不影响操作视频。"
           }
         }
       }
@@ -102,12 +251,42 @@
         }
       }
     },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续授权"
+          }
+        }
+      }
+    },
     "Could not register %@ (%@).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "无法注册“%@”（%@）。"
+          }
+        }
+      }
+    },
+    "Could not update Launch at Login. Move SubMist to Applications or manage it in System Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更新开机启动设置。请将 SubMist 移至“应用程序”文件夹，或在系统设置中管理。"
+          }
+        }
+      }
+    },
+    "Default Style for New Apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新软件的默认样式"
           }
         }
       }
@@ -122,12 +301,52 @@
         }
       }
     },
+    "Drag a rectangle over the subtitles. Press Esc anytime to cancel.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在字幕位置拖出一个矩形即可。随时按 Esc 可取消。"
+          }
+        }
+      }
+    },
     "Drag over the subtitles": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在字幕的位置拖出一块区域"
+          }
+        }
+      }
+    },
+    "Draw Area Instead": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改为手动画框"
+          }
+        }
+      }
+    },
+    "Draw Area Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在画框"
+          }
+        }
+      }
+    },
+    "Draw Area to Blur": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画出要模糊的区域"
           }
         }
       }
@@ -142,12 +361,92 @@
         }
       }
     },
+    "Draw Over the Subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在字幕位置画框"
+          }
+        }
+      }
+    },
+    "Draw a blur area over a video player to see and manage it here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在视频播放器上画出要模糊的区域后，软件会显示在这里。"
+          }
+        }
+      }
+    },
+    "English": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        }
+      }
+    },
+    "Follow System": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        }
+      }
+    },
     "Gaussian Blur": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "高斯模糊"
+          }
+        }
+      }
+    },
+    "Gaussian Blur Strength": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高斯模糊强度"
+          }
+        }
+      }
+    },
+    "Gaussian Blur is unavailable on this macOS version.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 macOS 版本不可用高斯模糊。"
+          }
+        }
+      }
+    },
+    "Gaussian Strength": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高斯模糊强度"
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用"
           }
         }
       }
@@ -182,6 +481,56 @@
         }
       }
     },
+    "Global Shortcuts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局快捷键"
+          }
+        }
+      }
+    },
+    "Guide": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用引导"
+          }
+        }
+      }
+    },
+    "Hide Hardcoded Subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遮住视频硬字幕"
+          }
+        }
+      }
+    },
+    "Hide or show the blur from the menu bar, or customize styles in Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可从菜单栏显示或隐藏模糊，或在设置中调整样式。"
+          }
+        }
+      }
+    },
+    "Hold %@ whenever you want to peek at the subtitles.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住 %@ 随时偷看字幕，松手后恢复模糊。"
+          }
+        }
+      }
+    },
     "Hold to Peek": {
       "localizations": {
         "zh-Hans": {
@@ -192,12 +541,82 @@
         }
       }
     },
+    "If you decline or decide later, you can still draw the blur area yourself. That needs no permission.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝或稍后再说，仍然可以手动画框，不需要任何权限。"
+          }
+        }
+      }
+    },
+    "Include Command, Option, or Control. One-shot shortcuts may also use F1–F20.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需包含 Command、Option 或 Control；单次触发快捷键也可单独使用 F1–F20。"
+          }
+        }
+      }
+    },
+    "Interface Language": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "界面语言"
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言"
+          }
+        }
+      }
+    },
+    "Launch SubMist at login": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开机时自动启动 SubMist"
+          }
+        }
+      }
+    },
+    "Launch at login is only available when running the installed SubMist app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅在运行已安装的 SubMist 应用时支持开机启动。"
+          }
+        }
+      }
+    },
     "Light": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "弱"
+          }
+        }
+      }
+    },
+    "Liquid Glass requires macOS 26 or later. Earlier versions fall back automatically.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态玻璃需要 macOS 26 或更高版本，更早的系统会自动退回其他样式。"
           }
         }
       }
@@ -222,12 +641,222 @@
         }
       }
     },
+    "Need a refresher on drawing a blur area?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "想再看一遍怎么画框？"
+          }
+        }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一步"
+          }
+        }
+      }
+    },
+    "No Apps Blurred Yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有已画框的软件"
+          }
+        }
+      }
+    },
+    "No permissions required — manual drawing and blurring work without screen recording or accessibility access.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需任何系统权限——手动画框和模糊不需要录屏或辅助功能权限。"
+          }
+        }
+      }
+    },
+    "Not Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后再说"
+          }
+        }
+      }
+    },
+    "Not Set": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未设置"
+          }
+        }
+      }
+    },
     "OK": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "好"
+          }
+        }
+      }
+    },
+    "Only when you ask SubMist to find subtitles, it takes a few still pictures of the current player to see where they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在你让 SubMist 识别字幕时，才截取当前播放器的几帧画面，找出字幕在哪里。"
+          }
+        }
+      }
+    },
+    "Open Login Items…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开登录项设置…"
+          }
+        }
+      }
+    },
+    "Open System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置"
+          }
+        }
+      }
+    },
+    "Open System Settings → Privacy & Security → %@, and turn on SubMist.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开“系统设置 → 隐私与安全性 → %@”，把 SubMist 打开。"
+          }
+        }
+      }
+    },
+    "Open your video player and start playing a video.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开你的视频播放器并开始播放视频。"
+          }
+        }
+      }
+    },
+    "Paused (all blurs hidden)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停（全局隐藏中）"
+          }
+        }
+      }
+    },
+    "Peek and Control Anytime": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时偷看与控制"
+          }
+        }
+      }
+    },
+    "Pictures are processed only on this Mac. They are never saved or uploaded, and no audio is recorded.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面只在这台电脑上处理，绝不保存、不上传，也不录声音。"
+          }
+        }
+      }
+    },
+    "Press %@ to hide or show the blur, or adjust styles in Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 %@ 隐藏或显示模糊，也可随时在设置中调整样式。"
+          }
+        }
+      }
+    },
+    "Press a key combination, or press Escape to cancel.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按下组合键，或按 Esc 取消。"
+          }
+        }
+      }
+    },
+    "Press shortcut…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按下快捷键…"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览"
+          }
+        }
+      }
+    },
+    "Preview of Gaussian Blur style (%@ strength) over sample subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高斯模糊样式预览（强度：%@），覆盖在示例字幕上"
+          }
+        }
+      }
+    },
+    "Preview of Liquid Glass blur style over sample subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态玻璃样式预览，覆盖在示例字幕上"
+          }
+        }
+      }
+    },
+    "Preview of Solid Black blur style over sample subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯黑样式预览，覆盖在示例字幕上"
           }
         }
       }
@@ -262,12 +891,112 @@
         }
       }
     },
+    "Remove %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %@"
+          }
+        }
+      }
+    },
     "Reset to Default": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "恢复默认位置"
+          }
+        }
+      }
+    },
+    "Restart SubMist to fully restore the system language.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 SubMist 后将完全恢复跟随系统语言。"
+          }
+        }
+      }
+    },
+    "Restore Defaults": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认"
+          }
+        }
+      }
+    },
+    "Screen & System Audio Recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录屏与系统录音"
+          }
+        }
+      }
+    },
+    "Screen Recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录屏"
+          }
+        }
+      }
+    },
+    "Screen Recording Permission": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕录制权限"
+          }
+        }
+      }
+    },
+    "Screen recording is turned off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕录制权限没有打开"
+          }
+        }
+      }
+    },
+    "Set a Hold to Peek shortcut in Settings whenever you want a quick look.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可在设置中为“按住偷看”配置快捷键，随时查看字幕。"
+          }
+        }
+      }
+    },
+    "Settings…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置…"
+          }
+        }
+      }
+    },
+    "Shortcuts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键"
           }
         }
       }
@@ -302,6 +1031,36 @@
         }
       }
     },
+    "Show Welcome Guide…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示欢迎引导…"
+          }
+        }
+      }
+    },
+    "Show blur for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示或隐藏 %@ 的模糊"
+          }
+        }
+      }
+    },
+    "Skip": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过"
+          }
+        }
+      }
+    },
     "Solid Black": {
       "localizations": {
         "zh-Hans": {
@@ -318,6 +1077,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "空格"
+          }
+        }
+      }
+    },
+    "Startup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 步，共 %lld 步"
           }
         }
       }
@@ -361,6 +1140,97 @@
           }
         }
       }
+    },
+    "SubMist Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SubMist 设置"
+          }
+        }
+      }
+    },
+    "SubMist covers subtitles in your video player so you can practice listening, and stays out of the way when you switch apps.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SubMist 会遮住播放器里的硬字幕，帮你专注练听力；切到其他软件时不会挡住画面。"
+          }
+        }
+      }
+    },
+    "SubMist hides subtitles while you listen.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SubMist 会遮住字幕，帮你专注练听力。"
+          }
+        }
+      }
+    },
+    "Subtitle detection needs screen recording": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别字幕需要屏幕录制权限"
+          }
+        }
+      }
+    },
+    "Then quit SubMist and open it again. If macOS offers “Quit & Reopen”, choose that.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后退出并重新打开 SubMist。系统询问时选“退出并重新打开”。"
+          }
+        }
+      }
+    },
+    "This Session Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅本次运行有效"
+          }
+        }
+      }
+    },
+    "Turn on SubMist in System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置里打开 SubMist"
+          }
+        }
+      }
+    },
+    "Welcome to SubMist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎使用 SubMist"
+          }
+        }
+      }
+    },
+    "简体中文": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        }
+      }
     }
-  }
+  },
+  "version": "1.0"
 }
