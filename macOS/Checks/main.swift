@@ -87,7 +87,7 @@ setbuf(stdout, nil)
   abs(a.x - b.x) < 1.5 && abs(a.y - b.y) < 1.5 && abs(a.width - b.width) < 1.5 && abs(a.height - b.height) < 1.5
 }
 
-@MainActor func checkProfiles(defaults: UserDefaults) {
+@MainActor func checkProfiles(defaults: UserDefaults, screenCapture: ScreenCapturePermission) {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   let file = ProfileFile(url: directory.appending(path: "profiles.json"))
@@ -101,7 +101,7 @@ setbuf(stdout, nil)
   }
   let area: RelativeArea
   do {
-    let original = BlurManager(defaults: defaults, profileFile: file)
+    let original = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file)
     defer { original.unregisterHotKeys() }
     original.add(Rect(x: frame.x + 80, y: frame.y + 280, width: 520, height: 65))
     guard let live = original.blurs.first, live.bundleIdentifier == id else {
@@ -124,7 +124,7 @@ setbuf(stdout, nil)
     return wait(2) { NSWorkspace.shared.frontmostApplication?.processIdentifier == target.process.processIdentifier } != nil
   }
   check(activate(other), "switch to unrelated app")
-  let restored = BlurManager(defaults: defaults, profileFile: file)
+  let restored = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file)
   defer { restored.unregisterHotKeys() }
   check(restored.blurs.isEmpty && restored.profiles[id]?.area == area, "history loads without covering other apps")
   check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
@@ -835,7 +835,9 @@ setbuf(stdout, nil)
 
   report = {}
   manager.unregisterHotKeys()
-  checkProfiles(defaults: defaults)
+  let capturesSoFar = [capture.looked, capture.asked, capture.opened]
+  checkProfiles(defaults: defaults, screenCapture: makePermission())
+  check([capture.looked, capture.asked, capture.opened] == capturesSoFar, "remembering blurs per app never touches screen recording")
 
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)

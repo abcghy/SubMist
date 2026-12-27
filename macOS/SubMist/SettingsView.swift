@@ -535,7 +535,7 @@ private struct StylePreviewCard: View {
         // to match the real panel's opacity/unintelligibility, then layer Liquid Glass chrome on top.
         ZStack {
           sampleVideoScene
-            .drawingGroup()
+            .compositingGroup()
             .blur(radius: 16, opaque: true)
             .mask(barPlacement { shape })
           barPlacement {
@@ -573,7 +573,8 @@ private struct StylePreviewCard: View {
     let previewRadius = strength.radius(areaHeight: 60) * 0.65
     return
       sampleVideoScene
-      .drawingGroup()
+      // Not `drawingGroup()`: it renders with Metal inside the app, which aborts on virtual GPUs such as the CI's.
+      .compositingGroup()
       .blur(radius: previewRadius, opaque: true)
       .mask(barPlacement { shape })
       .overlay(barPlacement { shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5) })
