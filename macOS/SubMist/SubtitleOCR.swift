@@ -45,6 +45,7 @@ struct SubtitleOCR: Sendable {
   /// `windowProvider` is called before each frame so resizing or window replacement mid-scan stays accurate.
   /// Subtracts each frame's capture and OCR duration from `frameInterval` so slower Macs do not add needless sleep.
   func detect(
+    maskLanguage: SubtitleMaskLanguage = .all,
     windowProvider: @MainActor @escaping () -> WindowSnapshot?
   ) async -> SubtitleDetectionResult? {
     var sampledFrames: [[OCRTextBox]] = []
@@ -72,6 +73,7 @@ struct SubtitleOCR: Sendable {
       sampledFrames.append(observations)
 
       var frameOptions = options
+      frameOptions.maskLanguage = maskLanguage
       if playerSize.height > 0 {
         frameOptions.aspectRatio = playerSize.width / playerSize.height
       }
@@ -81,6 +83,7 @@ struct SubtitleOCR: Sendable {
     }
 
     var finalOptions = options
+    finalOptions.maskLanguage = maskLanguage
     if let lastSize, lastSize.height > 0 {
       finalOptions.aspectRatio = lastSize.width / lastSize.height
     }

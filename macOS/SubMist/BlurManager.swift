@@ -51,6 +51,24 @@ final class BlurManager {
       refresh()
     }
   }
+  var subtitleMaskLanguage: SubtitleMaskLanguage {
+    didSet {
+      guard subtitleMaskLanguage != oldValue else { return }
+      defaults.set(subtitleMaskLanguage.rawValue, forKey: "subtitleMaskLanguage")
+      if !isDetectingSubtitles {
+        reapplySubtitleMaskLanguageIfAvailable()
+      }
+    }
+  }
+
+  /// Geometry-only cache of the latest OCR line layout for one player window (never stores text or images).
+  private struct CachedSubtitleLines {
+    weak var blur: AppBlur?
+    var windowID: Int
+    var owner: Int
+    var lines: [SubtitleLineCluster]
+    var needsConfirmation: Bool
+  }
 
   static var isGlassAvailable: Bool {
     if #available(macOS 26, *) { true } else { false }
@@ -71,6 +89,7 @@ final class BlurManager {
   @ObservationIgnored private var statusAnchorPlayerFrame: Rect?
   @ObservationIgnored private var lastDetectionWindowID: Int?
   @ObservationIgnored private var lastDetectionOwner: Int?
+  @ObservationIgnored private var lastDetectedLines: CachedSubtitleLines?
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)?
   @ObservationIgnored private var hotKeys: HotKeys?
@@ -94,6 +113,7 @@ final class BlurManager {
     self.onHotKeyIssues = onHotKeyIssues
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
+    subtitleMaskLanguage = defaults.string(forKey: "subtitleMaskLanguage").flatMap(SubtitleMaskLanguage.init) ?? .all
     hotKeyBindings = HotKeys.loadBindings(from: defaults)
     statusPanel = DetectionStatusPanel(
       preferences: screenCapture.preferences,
@@ -101,6 +121,14 @@ final class BlurManager {
       onDrawManually: { [weak self] in
         self?.statusPanel.hide(immediate: true)
         self?.drawArea()
+      },
+      onBlurAllLanguages: { [weak self] in
+        guard let self else { return }
+        if self.subtitleMaskLanguage != .all {
+          self.subtitleMaskLanguage = .all
+        } else {
+          self.reapplySubtitleMaskLanguageIfAvailable()
+        }
       }
     )
     if let profileFile {
@@ -284,10 +312,11 @@ final class BlurManager {
     isDetectingSubtitles = true
 
     let ocr = subtitleOCR
+    let maskLanguage = subtitleMaskLanguage
     let targetOwner = target.owner
     let initialWindowID = target.id
     detectionTask = Task { @MainActor [weak self] in
-      let result = await ocr.detect { [weak self] in
+      let result = await ocr.detect(maskLanguage: maskLanguage) { [weak self] in
         guard let self else { return nil }
         let liveWindows = WindowList.onScreen()
         let activeID = self.scanningBlur?.lastPlayerID ?? initialWindowID
@@ -312,65 +341,179 @@ final class BlurManager {
       ?? initialTarget
 
     guard let result else {
-      let anchorBar: Rect
-      let anchorScreen: Rect
-      if let existingBlur, blurs.contains(where: { $0 === existingBlur }), existingBlur.lastPlayerID == livePlayer.id,
-        existingBlur.panel.isVisible
-      {
-        statusAnchorBlur = existingBlur
-        statusAnchorWindowID = existingBlur.lastPlayerID
-        statusAnchorPlayerFrame = existingBlur.currentPlayerFrame
-        anchorBar = existingBlur.visibleArea
-        anchorScreen = existingBlur.toolbarScreen()
-      } else {
-        statusAnchorBlur = nil
-        statusAnchorWindowID = livePlayer.id
-        statusAnchorPlayerFrame = livePlayer.frame
-        anchorBar = RelativeArea.defaultArea(in: livePlayer.frame)
-        anchorScreen = screenRectForStatus(bar: anchorBar, playerFrame: livePlayer.frame)
-      }
-      statusPanel.show(
-        state: .notFound, bar: anchorBar, screen: anchorScreen, playerBounds: livePlayer.frame,
-        autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
-      refresh()
+      lastDetectedLines = nil
+      showDetectionFailure(.notFound, livePlayer: livePlayer, existingBlur: existingBlur)
       return
     }
 
-    let confirmNotice =
-      result.needsConfirmation
-      ? screenCapture.preferences.localized("Text did not change — confirm position")
-      : nil
+    lastDetectedLines = CachedSubtitleLines(
+      blur: nil,
+      windowID: livePlayer.id,
+      owner: livePlayer.owner,
+      lines: result.lines,
+      needsConfirmation: result.needsConfirmation
+    )
+    let playerSize = Size(width: livePlayer.frame.width, height: livePlayer.frame.height)
+    let selection = result.selection(for: subtitleMaskLanguage, playerSize: playerSize)
+    applySubtitleMaskSelection(
+      selection,
+      needsConfirmation: result.needsConfirmation,
+      livePlayer: livePlayer,
+      existingBlur: existingBlur,
+      liveWindows: liveWindows
+    )
+  }
 
-    if let blur = existingBlur, blurs.contains(where: { $0 === blur }), blur.lastPlayerID == livePlayer.id {
-      statusAnchorBlur = blur
-      statusAnchorWindowID = blur.lastPlayerID
-      statusAnchorPlayerFrame = blur.currentPlayerFrame
-      if let confirmNotice {
-        statusPanel.hide(immediate: true)
-        blur.animateToArea(result.area, enterAdjustWithNotice: confirmNotice)
-        AccessibilityNotification.Announcement(confirmNotice).post()
-      } else {
-        blur.animateToArea(result.area)
-        statusPanel.show(
-          state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
-          autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+  private func reapplySubtitleMaskLanguageIfAvailable() {
+    guard var cached = lastDetectedLines else { return }
+    let liveWindows = WindowList.onScreen()
+
+    // Prefer the tracked AppBlur when still attached so fullscreen window-ID replacements,
+    // Space switches, and hidden blurs still adopt the newly selected language seamlessly.
+    if let blur = cached.blur, blurs.contains(where: { $0 === blur }) {
+      guard blur.isRunning else {
+        lastDetectedLines = nil
+        return
       }
-    } else {
-      let blur = createBlur(for: livePlayer, relativeArea: result.area, in: liveWindows)
-      statusAnchorBlur = blur
-      statusAnchorWindowID = blur.lastPlayerID
-      statusAnchorPlayerFrame = blur.currentPlayerFrame
-      blur.panel.animateFromSelection()
-      if let confirmNotice {
-        statusPanel.hide(immediate: true)
-        blur.enterAdjustMode(notice: confirmNotice)
-        AccessibilityNotification.Announcement(confirmNotice).post()
+      cached.windowID = blur.lastPlayerID
+      lastDetectedLines = cached
+      let livePlayer =
+        liveWindows.first(where: { $0.id == blur.lastPlayerID })
+        ?? WindowSnapshot(id: blur.lastPlayerID, owner: blur.owner, frame: blur.currentPlayerFrame, isNormalLevel: true)
+      let playerSize = Size(width: livePlayer.frame.width, height: livePlayer.frame.height)
+      let selection = SubtitleDetector.selectMask(for: subtitleMaskLanguage, in: cached.lines, playerSize: playerSize)
+      let isVisibleOnScreen =
+        isEnabled && blur.isShown && blur.panel.isVisible && liveWindows.contains(where: { $0.id == blur.lastPlayerID })
+
+      switch selection {
+      case .matched(let area, _, _):
+        if isVisibleOnScreen {
+          applySubtitleMaskSelection(
+            selection, needsConfirmation: false, livePlayer: livePlayer, existingBlur: blur, liveWindows: liveWindows)
+        } else {
+          blur.updateAreaSilently(area)
+        }
+      case .languageNotFound:
+        if isVisibleOnScreen {
+          showDetectionFailure(.languageNotFound(subtitleMaskLanguage), livePlayer: livePlayer, existingBlur: blur)
+        }
+      }
+      return
+    }
+
+    // No blur exists yet (for example right after `.languageNotFound`): locate the player window if on screen.
+    guard isProcessRunning(cached.owner) else {
+      lastDetectedLines = nil
+      return
+    }
+    guard
+      let livePlayer =
+        liveWindows.first(where: { $0.id == cached.windowID })
+        ?? PlayerTracker.frontPlayer(owner: cached.owner, in: liveWindows)
+    else {
+      // Player may be on another Space or minimised; retain geometry cache until it returns or quits.
+      return
+    }
+    guard lastDetectionWindowID == cached.windowID || lastDetectionOwner == cached.owner else { return }
+    cached.windowID = livePlayer.id
+    lastDetectedLines = cached
+    let playerSize = Size(width: livePlayer.frame.width, height: livePlayer.frame.height)
+    let selection = SubtitleDetector.selectMask(for: subtitleMaskLanguage, in: cached.lines, playerSize: playerSize)
+    applySubtitleMaskSelection(
+      selection,
+      needsConfirmation: cached.needsConfirmation,
+      livePlayer: livePlayer,
+      existingBlur: nil,
+      liveWindows: liveWindows
+    )
+  }
+
+  private func isProcessRunning(_ owner: Int) -> Bool {
+    if let app = NSRunningApplication(processIdentifier: pid_t(owner)) {
+      return !app.isTerminated
+    }
+    return kill(pid_t(owner), 0) == 0 || errno == EPERM
+  }
+
+  private func applySubtitleMaskSelection(
+    _ selection: SubtitleMaskSelection,
+    needsConfirmation: Bool,
+    livePlayer: WindowSnapshot,
+    existingBlur: AppBlur?,
+    liveWindows: [WindowSnapshot]
+  ) {
+    switch selection {
+    case .languageNotFound:
+      if let blur = existingBlur, blurs.contains(where: { $0 === blur }), blur.lastPlayerID == livePlayer.id {
+        lastDetectedLines?.blur = blur
+        lastDetectedLines?.windowID = blur.lastPlayerID
+      }
+      showDetectionFailure(.languageNotFound(subtitleMaskLanguage), livePlayer: livePlayer, existingBlur: existingBlur)
+    case .matched(let area, _, _):
+      let confirmNotice =
+        needsConfirmation
+        ? screenCapture.preferences.localized("Text did not change — confirm position")
+        : nil
+
+      if let blur = existingBlur, blurs.contains(where: { $0 === blur }), blur.lastPlayerID == livePlayer.id {
+        lastDetectedLines?.blur = blur
+        lastDetectedLines?.windowID = blur.lastPlayerID
+        statusAnchorBlur = blur
+        statusAnchorWindowID = blur.lastPlayerID
+        statusAnchorPlayerFrame = blur.currentPlayerFrame
+        if let confirmNotice {
+          statusPanel.hide(immediate: true)
+          blur.animateToArea(area, enterAdjustWithNotice: confirmNotice)
+          AccessibilityNotification.Announcement(confirmNotice).post()
+        } else {
+          blur.animateToArea(area)
+          statusPanel.show(
+            state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
+            autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+        }
       } else {
-        statusPanel.show(
-          state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
-          autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+        let blur = createBlur(for: livePlayer, relativeArea: area, in: liveWindows)
+        lastDetectedLines?.blur = blur
+        lastDetectedLines?.windowID = blur.lastPlayerID
+        statusAnchorBlur = blur
+        statusAnchorWindowID = blur.lastPlayerID
+        statusAnchorPlayerFrame = blur.currentPlayerFrame
+        blur.panel.animateFromSelection()
+        if let confirmNotice {
+          statusPanel.hide(immediate: true)
+          blur.enterAdjustMode(notice: confirmNotice)
+          AccessibilityNotification.Announcement(confirmNotice).post()
+        } else {
+          statusPanel.show(
+            state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
+            autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+        }
       }
     }
+  }
+
+  private func showDetectionFailure(_ state: DetectionStatusPanel.State, livePlayer: WindowSnapshot, existingBlur: AppBlur?) {
+    let anchorBar: Rect
+    let anchorScreen: Rect
+    if let existingBlur, blurs.contains(where: { $0 === existingBlur }), existingBlur.lastPlayerID == livePlayer.id,
+      existingBlur.panel.isVisible
+    {
+      statusAnchorBlur = existingBlur
+      statusAnchorWindowID = existingBlur.lastPlayerID
+      statusAnchorPlayerFrame = existingBlur.currentPlayerFrame
+      anchorBar = existingBlur.visibleArea
+      anchorScreen = existingBlur.toolbarScreen()
+    } else {
+      statusAnchorBlur = nil
+      statusAnchorWindowID = livePlayer.id
+      statusAnchorPlayerFrame = livePlayer.frame
+      anchorBar = RelativeArea.defaultArea(in: livePlayer.frame)
+      anchorScreen = screenRectForStatus(bar: anchorBar, playerFrame: livePlayer.frame)
+    }
+    statusPanel.show(
+      state: state, bar: anchorBar, screen: anchorScreen, playerBounds: livePlayer.frame,
+      autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
+    refresh()
   }
 
   private func fallbackScreenRect() -> Rect {
@@ -540,6 +683,12 @@ final class BlurManager {
   }
 
   private func detach(_ blur: AppBlur) {
+    if let cached = lastDetectedLines {
+      // Only clear the cache when detaching the blur it actually belongs to, not an older window of the same app
+      // being replaced inside `createBlur` right after scanning a newly focused window.
+      let matchesBlur = cached.blur === blur || (cached.blur == nil && cached.windowID == blur.lastPlayerID)
+      if matchesBlur { lastDetectedLines = nil }
+    }
     if scanningBlur === blur {
       cancelSubtitleDetection(hideStatus: true)
     } else if statusAnchorBlur === blur {
@@ -547,6 +696,7 @@ final class BlurManager {
       statusAnchorBlur = nil
     }
     blur.onStateChange = nil
+    blur.onManualAreaEdit = nil
     blur.onVisualFrameChange = nil
     blur.hide()
     blurs.removeAll { $0 === blur }
@@ -559,6 +709,9 @@ final class BlurManager {
     guard let player = PlayerTracker.window(under: area, in: windows) else {
       NSSound.beep()
       return
+    }
+    if lastDetectedLines?.windowID == player.id || lastDetectedLines?.owner == player.owner {
+      lastDetectedLines = nil
     }
     let relative = RelativeArea(area.clamped(within: player.frame), in: player.frame)
     let blur = createBlur(for: player, relativeArea: relative, in: windows)
@@ -590,6 +743,12 @@ final class BlurManager {
       guard let self, let blur else { return }
       save(blur)
       refresh()
+    }
+    blur.onManualAreaEdit = { [weak self, weak blur] in
+      guard let self, let blur, let cached = self.lastDetectedLines else { return }
+      if cached.blur === blur || (cached.blur == nil && cached.windowID == blur.lastPlayerID) {
+        self.lastDetectedLines = nil
+      }
     }
     blur.onPeekChange = { [weak self] peeking in
       guard let self else { return }

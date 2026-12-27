@@ -65,7 +65,13 @@ private struct BlurMenu: View {
   }
 
   var body: some View {
+    let maskLabel = manager.subtitleMaskLanguage.localizedTitle(preferences: preferences)
     Button(preferences.localized("Detect Subtitles")) { manager.detectSubtitles() }
+    Menu(preferences.localized("Language to Blur: \(maskLabel)")) {
+      SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
     Button(preferences.localized("Draw Area to Blur…")) { manager.drawArea() }
     Toggle(preferences.localized("Show Blur"), isOn: showBlurBinding)
       .disabled(manager.blurs.isEmpty)

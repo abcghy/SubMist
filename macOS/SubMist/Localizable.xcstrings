@@ -91,6 +91,16 @@
         }
       }
     },
+    "All Languages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部语言"
+          }
+        }
+      }
+    },
     "All blurs are currently hidden.": {
       "localizations": {
         "zh-Hans": {
@@ -181,6 +191,16 @@
         }
       }
     },
+    "Blur All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遮挡全部"
+          }
+        }
+      }
+    },
     "Blur Strength": {
       "localizations": {
         "zh-Hans": {
@@ -227,6 +247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消"
+          }
+        }
+      }
+    },
+    "Chinese Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅中文"
           }
         }
       }
@@ -451,6 +481,16 @@
         }
       }
     },
+    "English Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅英文"
+          }
+        }
+      }
+    },
     "Finding subtitles…": {
       "localizations": {
         "zh-Hans": {
@@ -641,12 +681,42 @@
         }
       }
     },
+    "Japanese Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅日文"
+          }
+        }
+      }
+    },
     "Language": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "语言"
+          }
+        }
+      }
+    },
+    "Language to Blur": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遮挡语言"
+          }
+        }
+      }
+    },
+    "Language to Blur: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遮挡语言：%@"
           }
         }
       }
@@ -737,6 +807,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有已画框的软件"
+          }
+        }
+      }
+    },
+    "No Chinese subtitles found.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到中文字幕。"
+          }
+        }
+      }
+    },
+    "No English subtitles found.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到英文字幕。"
+          }
+        }
+      }
+    },
+    "No Japanese subtitles found.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到日文字幕。"
           }
         }
       }
@@ -1281,6 +1381,16 @@
         }
       }
     },
+    "Subtitle Detection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕识别"
+          }
+        }
+      }
+    },
     "Subtitle detection needs screen recording": {
       "localizations": {
         "zh-Hans": {
@@ -1347,6 +1457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "欢迎使用 SubMist"
+          }
+        }
+      }
+    },
+    "When bilingual subtitles are detected, only the selected language is blurred regardless of top or bottom order.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别到双语字幕时，无论上下顺序如何，都只遮挡所选语言。"
           }
         }
       }

@@ -75,6 +75,7 @@ final class AppBlur: Identifiable {
   @ObservationIgnored private var bounceLastTimestamp: CFTimeInterval?
 
   @ObservationIgnored var onStateChange: (() -> Void)?
+  @ObservationIgnored var onManualAreaEdit: (() -> Void)?
   @ObservationIgnored var onPeekChange: ((Bool) -> Void)?
   @ObservationIgnored var onRedrawRequested: (() -> Void)?
   @ObservationIgnored var onDetectSubtitlesRequested: (() -> Void)?
@@ -313,6 +314,20 @@ final class AppBlur: Identifiable {
     onStateChange?()
   }
 
+  /// Updates the stored relative area without showing or animating the panel (used when switching mask language
+  /// while the blur is hidden or on another Space so it reappears already aligned to the new language).
+  func updateAreaSilently(_ targetRelative: RelativeArea) {
+    stopBounceAnimation()
+    liveDragArea = nil
+    area = targetRelative
+    let resolved = targetRelative.resolved(in: playerFrame)
+    currentVisibleArea = resolved
+    if panel.isVisible {
+      panel.cover(resolved, style: style, strength: strength)
+    }
+    onStateChange?()
+  }
+
   func toolbarScreen() -> Rect {
     screenForToolbar()
   }
@@ -328,6 +343,7 @@ final class AppBlur: Identifiable {
       adjustPanel?.cover(target, playerFrame: playerFrame)
       toolbarPanel.show(mode: .adjust, bar: target, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
     }
+    onManualAreaEdit?()
     onStateChange?()
   }
 
@@ -342,6 +358,7 @@ final class AppBlur: Identifiable {
     if isAdjusting && !isDraggingAdjust {
       toolbarPanel.show(mode: .adjust, bar: next, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
     }
+    onManualAreaEdit?()
     onStateChange?()
   }
 
@@ -478,6 +495,7 @@ final class AppBlur: Identifiable {
           },
           onDragEnd: { [weak self] current, _ in
             guard let self else { return }
+            onManualAreaEdit?()
             let clamped = current.clamped(within: playerFrame)
             let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if !reducedMotion && (abs(clamped.x - current.x) > 0.5 || abs(clamped.y - current.y) > 0.5) {

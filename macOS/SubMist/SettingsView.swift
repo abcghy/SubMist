@@ -271,7 +271,7 @@ struct SettingsView: View {
 
   var body: some View {
     TabView(selection: $state.selectedTab) {
-      GeneralSettingsTab(preferences: preferences, onShowOnboarding: onShowOnboarding)
+      GeneralSettingsTab(manager: manager, preferences: preferences, onShowOnboarding: onShowOnboarding)
         .tabItem { Label(preferences.localized("General"), systemImage: "gearshape") }
         .tag(SettingsTab.general)
 
@@ -295,6 +295,7 @@ struct SettingsView: View {
 // MARK: - General Tab
 
 private struct GeneralSettingsTab: View {
+  @Bindable var manager: BlurManager
   @Bindable var preferences: AppPreferences
   let onShowOnboarding: () -> Void
   @State private var loginItem = LoginItemController()
@@ -326,6 +327,17 @@ private struct GeneralSettingsTab: View {
             .font(.caption)
             .foregroundStyle(.orange)
         }
+      }
+
+      Section(preferences.localized("Subtitle Detection")) {
+        SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
+        Text(
+          preferences.localized(
+            "When bilingual subtitles are detected, only the selected language is blurred regardless of top or bottom order.")
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       }
 
       Section(preferences.localized("Language")) {
@@ -893,6 +905,31 @@ struct AppStylePickers: View {
         Text(preferences.localized("Light")).tag(BlurStrength.light)
         Text(preferences.localized("Medium")).tag(BlurStrength.medium)
         Text(preferences.localized("Strong")).tag(BlurStrength.strong)
+      }
+    }
+  }
+}
+
+extension SubtitleMaskLanguage {
+  @MainActor
+  func localizedTitle(preferences: AppPreferences) -> String {
+    switch self {
+    case .all: preferences.localized("All Languages")
+    case .chinese: preferences.localized("Chinese Only")
+    case .english: preferences.localized("English Only")
+    case .japanese: preferences.localized("Japanese Only")
+    }
+  }
+}
+
+struct SubtitleMaskLanguagePicker: View {
+  @Binding var selection: SubtitleMaskLanguage
+  let preferences: AppPreferences
+
+  var body: some View {
+    Picker(preferences.localized("Language to Blur"), selection: $selection) {
+      ForEach(SubtitleMaskLanguage.allCases, id: \.self) { option in
+        Text(option.localizedTitle(preferences: preferences)).tag(option)
       }
     }
   }
