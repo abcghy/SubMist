@@ -6,7 +6,7 @@
 
 SubMist 是一个 macOS 菜单栏小工具，可以模糊任何播放器、任何网页里的硬字幕。它是给看视频学外语、字幕又关不掉的人做的。
 
-> **当前状态：早期开发**，还没有可以下载的版本。进度见[路线图](ROADMAP.md)。
+> **当前状态：早期开发**。进度见[路线图](ROADMAP.md)。
 
 ## 计划中的功能
 
@@ -20,6 +20,21 @@ SubMist 是一个 macOS 菜单栏小工具，可以模糊任何播放器、任�
 ## 平台
 
 先做 macOS（14 及以上），以后可能做 Windows 和 Linux，所以共用逻辑里不放任何 macOS 专属代码，见[架构说明](docs/ARCHITECTURE.md)。
+
+## 安装和首次打开
+
+1. 从 [GitHub Releases](https://github.com/abcghy/SubMist/releases) 下载通用版 `.dmg` 或 `.zip`。两种格式都支持 macOS 14 及以上的苹果芯片和 Intel Mac。如果还没有安装包，可以[自行编译](#编译)。
+2. 打开磁盘映像，把 SubMist 拖到“应用程序”文件夹，然后推出磁盘映像。如果下载的是 ZIP，双击解压，再把 SubMist 移到“应用程序”。
+3. 从“应用程序”打开 SubMist。我们没有购买 Apple 开发者账号，应用使用免费的临时签名（ad hoc），未经 Apple 公证，首次打开时通常会被 macOS 的 Gatekeeper 拦截。
+4. 如果系统提示无法验证开发者或无法检查恶意软件，先关闭提示。确认下载来源可信后，打开**系统设置 → 隐私与安全性**，向下滚动找到 SubMist，点“仍要打开”，再点“打开”确认。启动后在菜单栏找 SubMist。详见 [Apple 说明](https://support.apple.com/zh-cn/102445)。
+
+也可以用终端移除这个应用的下载隔离标记。请只在确认安装包来自本项目的 GitHub Releases 且信任它时运行以下命令，然后重新打开 SubMist。
+
+```sh
+xattr -dr com.apple.quarantine /Applications/SubMist.app
+```
+
+升级时，先退出 SubMist，再替换“应用程序”里的旧版本。如果之前授予的录屏或自动化权限失效，可在“隐私与安全性”里关闭再重新打开相应权限，然后重启 SubMist。手动画框模糊不需要任何权限。
 
 ## 编译
 
