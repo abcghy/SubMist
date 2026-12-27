@@ -23,4 +23,4 @@ macOS 14 or later comes first. Windows and Linux may follow; the shared logic is
 
 ## License
 
-Not decided yet. Until a license file is added, all rights are reserved.
+[GPL-3.0](LICENSE). You may use, change and share SubMist, including commercially, as long as any version you distribute stays open source under the same license.
