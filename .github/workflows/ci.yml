@@ -41,12 +41,16 @@ jobs:
     name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      done: ${{ steps.complete.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: swift format lint --strict -r Core macOS/SubMist macOS/Checks
       - run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+      - id: complete
+        run: echo "done=true" >> "$GITHUB_OUTPUT"
 
   core:
     name: Core (${{ matrix.os }})
@@ -58,6 +62,9 @@ jobs:
         os: [ubuntu-24.04, windows-2025] # macOS runs these tests in the windows job
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    outputs:
+      linux: ${{ steps.complete.outputs.Linux }}
+      windows: ${{ steps.complete.outputs.Windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +77,9 @@ jobs:
           swift-build: 6.4.3-RELEASE
       - run: swift --version
       - run: swift test --package-path Core
+      - id: complete
+        shell: bash
+        run: echo "$RUNNER_OS=true" >> "$GITHUB_OUTPUT"
 
   # Only machines that have proved reliable. Apple silicon ones often take 5 to 15 minutes to start or never do, and
   # macos-26-intel needs anything from one minute to more than seven for the same build.
@@ -82,6 +92,8 @@ jobs:
     timeout-minutes: 10
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer # the default there lacks the macOS 26 SDK
+    outputs:
+      done: ${{ steps.complete.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +109,8 @@ jobs:
           open "$app"
           sleep 5
           pgrep -x SubMist
+      - id: complete
+        run: echo "done=true" >> "$GITHUB_OUTPUT"
 
   # Skips xcodebuild, because starting Xcode for the first time takes longer than everything else here.
   windows:
@@ -107,6 +121,8 @@ jobs:
     timeout-minutes: 10
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer # the default there lacks the macOS 26 SDK
+    outputs:
+      done: ${{ steps.complete.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,6 +137,8 @@ jobs:
           kill $!
       - name: Test Core
         run: swift test --package-path Core
+      - id: complete
+        run: echo "done=true" >> "$GITHUB_OUTPUT"
 
   # The one check that has to pass before merging. Jobs skipped by "Changes" count as passed.
   all:
@@ -130,6 +148,43 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - env:
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: test "$FAILED" = false
+      # A job cancelled before getting a runner can escape the failure/cancelled filter.
+      # Require proof that each expected runner reached the end, including both matrix legs.
+      - name: Verify required jobs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_CORE: ${{ needs.changes.outputs.core }}
+          RUN_APP: ${{ needs.changes.outputs.app }}
+          LINT: ${{ needs.lint.result }}
+          LINT_DONE: ${{ needs.lint.outputs.done }}
+          CORE: ${{ needs.core.result }}
+          LINUX_DONE: ${{ needs.core.outputs.linux }}
+          WINDOWS_DONE: ${{ needs.core.outputs.windows }}
+          APP: ${{ needs.app.result }}
+          APP_DONE: ${{ needs.app.outputs.done }}
+          BLUR: ${{ needs.windows.result }}
+          BLUR_DONE: ${{ needs.windows.outputs.done }}
+        run: |
+          echo "changes=$CHANGES core_required=$RUN_CORE app_required=$RUN_APP"
+          echo "lint=$LINT done=$LINT_DONE"
+          echo "core=$CORE linux_done=$LINUX_DONE windows_done=$WINDOWS_DONE"
+          echo "app=$APP done=$APP_DONE"
+          echo "windows=$BLUR done=$BLUR_DONE"
+
+          check() {
+            case "$1:$2" in
+              true:success)
+                shift 2
+                for done_flag in "$@"; do
+                  test "$done_flag" = true || return 1
+                done
+                ;;
+              false:skipped) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          test "$CHANGES" = success
+          check true "$LINT" "$LINT_DONE"
+          check "$RUN_CORE" "$CORE" "$LINUX_DONE" "$WINDOWS_DONE"
+          check "$RUN_APP" "$APP" "$APP_DONE"
+          check "$RUN_APP" "$BLUR" "$BLUR_DONE"
