@@ -3,6 +3,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SubMistCore
+import os
 
 setbuf(stdout, nil)
 @MainActor var failures = 0
@@ -130,6 +131,29 @@ setbuf(stdout, nil)
   check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
   guard let live = restored.blurs.first else { return }
   check(live.area == area && live.style == .gaussian && live.strength == .strong, "restores adjusted area and independent appearance")
+  func checkReturn(_ blur: AppBlur, _ label: String) {
+    var gaps: [Int] = []
+    for i in 0..<8 {
+      guard activate(other) else { break }
+      spin(0.52 + Double(i % 4) * 0.055)
+      stand.send("front")
+      var start: TimeInterval?
+      let finished = wait(1) {
+        let windows = WindowList.onScreen()
+        guard let player = windows.firstIndex(where: { $0.owner == Int(stand.process.processIdentifier) && $0.frame.height > 150 }),
+          let chat = windows.firstIndex(where: { $0.owner == Int(other.process.processIdentifier) && $0.frame.height > 150 }),
+          player < chat
+        else { return false }
+        start = start ?? ProcessInfo.processInfo.systemUptime
+        return windows.firstIndex(where: { $0.id == blur.panel.windowNumber }).map { $0 < player } == true
+      }
+      guard finished != nil, let start else { break }
+      gaps.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+    }
+    let limit = ProcessInfo.processInfo.environment["CI"] == nil ? 80 : 300
+    check(gaps.count == 8 && gaps.max()! < limit, "bundled player returns promptly, " + label, "ms: \(gaps)")
+  }
+  checkReturn(live, "default")
   restored.setShown(false, for: live)
   check(activate(other) && activate(stand), "switch away and back while hidden")
   spin(0.3)
@@ -138,6 +162,170 @@ setbuf(stdout, nil)
   check(live.panel.isVisible, "enabling a saved profile shows its blur")
   restored.deleteProfile(id)
   check(restored.blurs.isEmpty && !live.panel.isVisible && (try? file.load().apps.isEmpty) == true, "deletion removes live and saved blur")
+  let access = BrowserAccess()
+  check(
+    [
+      "com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
+      "com.vivaldi.Vivaldi", "org.chromium.Chromium",
+    ].allSatisfy(access.supports) && !access.supports("org.mozilla.firefox") && !access.supports(id),
+    "only supported browsers use Automation")
+  for (browser, expected) in [("company.thebrowser.Browser", "WiND"), ("com.google.Chrome", "cwin")] {
+    let url = BrowserAccess.urlQuery(browser)
+    let tab = url.forKeyword(AEKeyword(keyAEContainer))
+    let window = tab?.forKeyword(AEKeyword(keyAEContainer))
+    func code(_ value: String) -> OSType { value.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+    check(
+      window?.forKeyword(AEKeyword(keyAEDesiredClass))?.typeCodeValue == code(expected)
+        && tab?.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue == code("acTa")
+        && url.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue == code("URL "), "URL query matches " + browser)
+  }
+  let state = OSAllocatedUnfairLock(
+    initialState: (allowed: false, prompts: 0, reads: 0, slow: false, fail: false, site: WebsiteDomain("example.com")))
+  let mock = BrowserAccess(
+    supports: { $0 == id },
+    permission: { _, prompt in
+      state.withLock {
+        if prompt { $0.prompts += 1 }
+        return $0.allowed
+      }
+    },
+    read: { _, _ in
+      if state.withLock({ $0.slow }) { Thread.sleep(forTimeInterval: 0.2) }
+      return state.withLock {
+        $0.reads += 1
+        return $0.fail ? .failed : .page($0.site)
+      }
+    })
+  restored.unregisterHotKeys()
+  let manager = BlurManager(screenCapture: screenCapture, defaults: defaults, profileFile: file, browser: mock)
+  defer {
+    manager.unregisterHotKeys()
+    manager.rememberWebsites = false
+  }
+  let pid = stand.process.processIdentifier
+  let box = Rect(x: frame.x + 90, y: frame.y + 180, width: 420, height: 60)
+  manager.add(box)
+  let fallback = manager.profiles[id]
+  manager.rememberWebsites = true
+  check(wait(2) { manager.permissions[pid] == false } != nil, "denied browser access is detected without prompting")
+  manager.add(box)
+  check(
+    manager.profiles[id] == fallback && manager.blurs.first?.panel.isVisible == true && state.withLock { $0.reads == 0 && $0.prompts == 0 },
+    "manual blur works without access or URL reads")
+  state.withLock { $0.allowed = true }
+  manager.updateBrowserPermissions()
+  check(wait(2) { manager.permissions[pid] == true } != nil, "permission can be restored")
+  manager.add(Rect(x: frame.x + 80, y: frame.y + 280, width: 520, height: 65))
+  guard let site = manager.profiles.websites.first else {
+    check(false, "website saved")
+    return
+  }
+  manager.editProfile(site.id) { $0.style = .solid }
+  check(
+    manager.blurs.first?.style == .solid && site.area != fallback?.area && (try? file.load()[id]) == fallback,
+    "website edit leaves app profile intact")
+  state.withLock { $0.site = WebsiteDomain("second.example.com") }
+  check(wait(3) { manager.blurs.first?.area == fallback?.area } != nil, "unmatched tab restores app area")
+  manager.add(box)
+  state.withLock { $0.site = site.domain }
+  check(
+    wait(3) { manager.blurs.first?.area == site.area && manager.blurs.first?.style == .solid } != nil,
+    "switching back restores website area and style")
+  guard let video = manager.blurs.first else { return }
+  state.withLock { $0.slow = true }
+  checkReturn(video, "200 ms browser reply")
+  state.withLock { $0.slow = false }
+  func poll() -> Bool {
+    let before = state.withLock { $0.reads }
+    guard wait(3, until: { state.withLock { $0.reads > before } }) != nil else { return false }
+    spin(0.1)
+    return true
+  }
+  state.withLock { $0.fail = true }
+  check(poll() && manager.blurs.first === video && video.panel.isVisible, "failed read keeps site instead of falling back")
+  state.withLock {
+    $0.fail = false
+    $0.site = nil
+  }
+  stand.send("sibling")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id != video.lastPlayerID } != nil
+      && poll() && manager.blurs.first === video && video.panel.isVisible, "another browser window cannot move blur to app fallback")
+  manager.deleteProfile(id)
+  check(poll() && manager.blurs.first === video && video.panel.isVisible, "another window cannot remove a site-only blur")
+  state.withLock { $0.fail = true }
+  stand.send("front")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id == video.lastPlayerID } != nil
+      && poll() && manager.blurs.first === video && video.panel.isVisible, "timeout keeps a site-only blur")
+  stand.send("sibling")
+  check(
+    wait(2) { PlayerTracker.frontPlayer(owner: Int(pid), in: WindowList.onScreen())?.id != video.lastPlayerID } != nil,
+    "sibling window returns to front")
+  state.withLock {
+    $0.fail = false
+    $0.site = site.domain
+  }
+  manager.add(box)
+  let manual = manager.blurs.first
+  check(
+    poll() && manual?.domain == nil && manual?.panel.isVisible == true && manager.blurs.first === manual,
+    "front site cannot replace a manual selection in a background window")
+  stand.send("front")
+  check(wait(3) { manager.blurs.first?.domain == site.domain } != nil, "returning to tracked window resumes site matching")
+  stand.send("toolbar")
+  stand.send("fullscreen")
+  spin(3)
+  if let full = stand.window?.frame, full.width > frame.width {
+    let redraw = Rect(x: full.x + 120, y: full.y + 240, width: 480, height: 55)
+    manager.add(redraw)
+    let expected = RelativeArea(redraw, in: full)
+    check(
+      manager.blurs.first?.domain == site.domain && manager.profiles[id] == fallback,
+      "full-screen toolbar allows saving the site without overwriting app settings")
+    stand.send("fullscreen")
+    spin(3)
+    check(
+      poll() && manager.blurs.first?.area == expected && manager.blurs.first?.panel.isVisible == true,
+      "site redraw survives leaving native full screen")
+  } else {
+    check(false, "profile player entered full screen")
+    stand.send("fullscreen")
+    spin(3)
+  }
+
+  guard let original = manager.blurs.first else {
+    check(false, "video blur present before minimising")
+    return
+  }
+  let originalID = original.lastPlayerID
+  stand.send("minimise")
+  stand.send("sibling")
+  check(
+    wait(3) {
+      guard let sibling = stand.window else { return false }
+      return sibling.id != originalID && !original.panel.isVisible
+    } != nil,
+    "minimising video hides its blur")
+  state.withLock { $0.site = WebsiteDomain("second.example.com") }
+  check(poll() && manager.blurs.first === original, "sibling site keeps the minimised video's blur attached")
+  state.withLock { $0.site = site.domain }
+  stand.send("restore")
+  stand.send("front")
+  check(wait(3) { stand.window?.id == originalID } != nil, "original window restored")
+  check(
+    wait(0.25) { manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible } != nil,
+    "restored video is covered before the next browser poll")
+  state.withLock { $0.allowed = false }
+  check(
+    wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
+    "revocation returns to app settings")
+  let reads = state.withLock { $0.reads }
+  spin(2.2)
+  check(state.withLock { $0.reads == reads && $0.prompts == 0 }, "denial stops polling without prompting")
+  manager.deleteProfile(site.id)
+  check((try? file.load().websites.count) == 1 && manager.profiles[id] == fallback, "website removal preserves other settings")
+
 }
 
 @MainActor func runChecks() {

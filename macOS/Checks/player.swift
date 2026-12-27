@@ -4,6 +4,7 @@ import AppKit
 @MainActor final class Player {
   let title = CommandLine.arguments[5]
   var window = NSWindow()
+  var sibling: NSWindow?
 
   func open() {
     let n = CommandLine.arguments[1...4].map { Double($0)! }
@@ -22,6 +23,12 @@ import AppKit
     case "front":
       NSApp.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
+    case "sibling":
+      sibling =
+        sibling
+        ?? NSWindow(
+          contentRect: NSRect(x: 810, y: 120, width: 330, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+      sibling?.makeKeyAndOrderFront(nil)
     case "move": window.setFrameOrigin(NSPoint(x: window.frame.minX - 70, y: window.frame.minY + 40))
     case "second":
       let place = NSScreen.screens.last!.frame
@@ -29,6 +36,8 @@ import AppKit
     case "main": window.setFrameOrigin(NSPoint(x: 200, y: 200))
     case "minimise": window.miniaturize(nil)
     case "restore": window.deminiaturize(nil)
+    case "toolbar":
+      window.toolbar = NSToolbar(identifier: "Browser")
     case "fullscreen":
       obey("front")
       window.toggleFullScreen(nil)

@@ -134,6 +134,18 @@ public struct PlayerTracker: Sendable {
     windows.first { $0.owner == owner && canPlay($0) }
   }
 
+  /// A browser reports its front tab even when that window is too small to play video.
+  public static func frontBrowserPlayer(owner: Int, in windows: [WindowSnapshot]) -> WindowSnapshot? {
+    var browser = windows.lazy.filter { $0.owner == owner && $0.isNormalLevel }.makeIterator()
+    guard let front = browser.next() else { return nil }
+    if canPlay(front) { return front }
+    // Native full screen can place a separate toolbar directly ahead of its window.
+    guard front.frame.height < minimumHeight, let player = browser.next(), canPlay(player),
+      front.frame.x == player.frame.x, front.frame.width == player.frame.width
+    else { return nil }
+    return player
+  }
+
   private static func canPlay(_ window: WindowSnapshot) -> Bool {
     window.isNormalLevel && window.frame.width >= minimumWidth && window.frame.height >= minimumHeight
   }

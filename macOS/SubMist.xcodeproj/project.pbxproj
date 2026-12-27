@@ -168,6 +168,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
+				CODE_SIGN_ENTITLEMENTS = SubMist/SubMist.entitlements;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "SubMist reads the active tab to remember blur settings by domain. Only the domain is saved.";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
 				INFOPLIST_KEY_LSUIElement = YES;
@@ -187,6 +189,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
+				CODE_SIGN_ENTITLEMENTS = SubMist/SubMist.entitlements;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "SubMist reads the active tab to remember blur settings by domain. Only the domain is saved.";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
 				INFOPLIST_KEY_LSUIElement = YES;

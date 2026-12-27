@@ -91,6 +91,36 @@
         }
       }
     },
+    "Allow Access…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许访问…"
+          }
+        }
+      }
+    },
+    "Allow access to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许访问 %@"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已允许"
+          }
+        }
+      }
+    },
     "App settings could not be saved. Changes are temporary.": {
       "localizations": {
         "zh-Hans": {
@@ -731,6 +761,16 @@
         }
       }
     },
+    "Open Safari or a Chromium browser and allow access below. Draw a new area on each site. Only the domain is saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Safari 或 Chrome 系浏览器，在下方允许访问，再为每个网站重新画框。只保存域名。"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "zh-Hans": {
@@ -877,6 +917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新画框"
+          }
+        }
+      }
+    },
+    "Remember blur by website": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按网站记住模糊设置"
           }
         }
       }
@@ -1217,6 +1267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "欢迎使用 SubMist"
+          }
+        }
+      }
+    },
+    "Without access, SubMist uses app settings. To restore access, go to System Settings → Privacy & Security → Automation.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未授权时沿用软件设置。要恢复权限，请前往“系统设置 → 隐私与安全性 → 自动化”。"
           }
         }
       }

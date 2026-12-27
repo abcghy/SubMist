@@ -188,3 +188,18 @@ private func safariInFullScreen() -> PlayerTracker {
   #expect(PlayerTracker.frontPlayer(owner: 7, in: windows)?.id == 4)
   #expect(PlayerTracker.frontPlayer(owner: 9, in: windows) == nil)
 }
+
+@Test func browserTabCannotBelongToAPlayerBehindASmallWindow() {
+  let small = window(2, Rect(x: 0, y: 0, width: 260, height: 300))
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [small, window(1)]) == nil)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [window(3, owner: 8), window(1), small])?.id == 1)
+}
+
+@Test func browserSkipsOnlyAnAlignedToolbarImmediatelyAboveThePlayer() {
+  let player = window(1, Rect(x: 0, y: 32, width: 1920, height: 1048))
+  let toolbar = window(2, Rect(x: 0, y: 0, width: 1920, height: 48))
+  let popup = window(3, Rect(x: 10, y: 0, width: 1920, height: 48))
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [toolbar, player])?.id == 1)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [popup, player]) == nil)
+  #expect(PlayerTracker.frontBrowserPlayer(owner: 7, in: [toolbar, popup, player]) == nil)
+}

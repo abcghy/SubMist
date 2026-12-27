@@ -15,6 +15,8 @@ final class AppBlur: Identifiable {
   }
 
   let bundleIdentifier: String?
+  let domain: WebsiteDomain?
+  var profileID: String? { bundleIdentifier.map { $0 + (domain.map { "/" + $0.name } ?? "") } }
   let appName: String
   let owner: Int
   var isShown = true {
@@ -50,7 +52,7 @@ final class AppBlur: Identifiable {
   var strength: BlurStrength { didSet { onStateChange?() } }
   @ObservationIgnored private var lastPeeking = false
   @ObservationIgnored private var lastWindows: [WindowSnapshot] = []
-  @ObservationIgnored private var lastPlayerID: Int
+  @ObservationIgnored private(set) var lastPlayerID: Int
 
   @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
   @ObservationIgnored private var hoverTimer: Timer?
@@ -66,7 +68,10 @@ final class AppBlur: Identifiable {
 
   nonisolated var id: Int { owner }
 
-  init(area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium) {
+  init(
+    area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium, domain: WebsiteDomain? = nil
+  ) {
+    self.domain = domain
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
     bundleIdentifier = app?.bundleIdentifier
