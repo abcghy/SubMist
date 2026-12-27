@@ -7,7 +7,16 @@ import SubMistCore
 @Observable
 final class BlurManager {
   private(set) var blurs: [AppBlur] = []
-  var isEnabled = true { didSet { refresh() } }
+  var isEnabled = true {
+    didSet {
+      if !isEnabled { endAllPeeks() }
+      refresh()
+    }
+  }
+  private(set) var isPeeking = false
+  private(set) var hotKeyBindings: HotKeyBindings
+  private(set) var hotKeyIssues: [HotKeyAction: HotKeyIssue] = [:]
+
   var style: BlurStyle {
     didSet {
       defaults.set(style.rawValue, forKey: "style")
@@ -23,14 +32,19 @@ final class BlurManager {
 
   @ObservationIgnored let picker = AreaPicker()
   @ObservationIgnored private let defaults: UserDefaults
+  @ObservationIgnored private let onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)?
+  @ObservationIgnored private var hotKeys: HotKeys?
+  @ObservationIgnored private var peekState = PeekState()
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var fastUntil = Date.distantPast
   @ObservationIgnored private var observers: [Any] = []
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = .standard, onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil) {
     self.defaults = defaults
+    self.onHotKeyIssues = onHotKeyIssues
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
+    hotKeyBindings = HotKeys.loadBindings(from: defaults)
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
@@ -45,6 +59,7 @@ final class BlurManager {
     {
       observers.append(monitor)
     }
+    setupHotKeys()
   }
 
   func drawArea() {
@@ -54,9 +69,65 @@ final class BlurManager {
     }
   }
 
+  func toggleEnabled() {
+    isEnabled.toggle()
+  }
+
+  func beginPeek(source: PeekSource) {
+    guard isEnabled, !blurs.isEmpty else { return }
+    if peekState.begin(source) {
+      isPeeking = peekState.isPeeking
+      applyPeek()
+    }
+  }
+
+  func endPeek(source: PeekSource) {
+    if peekState.end(source) {
+      isPeeking = peekState.isPeeking
+      applyPeek()
+    }
+  }
+
+  func endAllPeeks() {
+    hotKeys?.cancelPeek()
+    if peekState.clear() {
+      isPeeking = peekState.isPeeking
+      applyPeek()
+    }
+  }
+
+  func hotKey(for action: HotKeyAction) -> HotKey? {
+    hotKeyBindings[action]
+  }
+
+  func hotKeyDisplayString(for action: HotKeyAction) -> String? {
+    hotKeyBindings[action].map(HotKeys.displayString(for:))
+  }
+
+  @discardableResult
+  func setHotKey(_ hotKey: HotKey?, for action: HotKeyAction) -> HotKeyIssue? {
+    hotKeyBindings[action] = hotKey
+    HotKeys.saveBindings(hotKeyBindings, to: defaults)
+    // Register untouched actions first so a duplicate keeps the existing action working.
+    let order = HotKeyAction.allCases.filter { $0 != action } + [action]
+    hotKeyIssues = hotKeys?.apply(hotKeyBindings, priorityOrder: order) ?? [:]
+    if let issue = hotKeyIssues[action] {
+      notifyHotKeyIssues([issue])
+    }
+    return hotKeyIssues[action]
+  }
+
+  func resetHotKeys() {
+    hotKeyBindings = .standard
+    HotKeys.saveBindings(hotKeyBindings, to: defaults)
+    hotKeyIssues = hotKeys?.apply(hotKeyBindings) ?? [:]
+    notifyHotKeyIssues(orderedHotKeyIssues())
+  }
+
   func remove(_ blur: AppBlur) {
     blur.hide()
     blurs.removeAll { $0 === blur }
+    if blurs.isEmpty { endAllPeeks() }
   }
 
   /// Blurs `area` of the window under it. One app has one blur, so drawing again replaces it.
@@ -78,6 +149,31 @@ final class BlurManager {
     tick()
   }
 
+  private func setupHotKeys() {
+    let controller = HotKeys(
+      onToggleBlur: { [weak self] in self?.toggleEnabled() },
+      onPeekChange: { [weak self] peeking in
+        guard let self else { return }
+        if peeking { beginPeek(source: .hotKey) } else { endPeek(source: .hotKey) }
+      })
+    hotKeys = controller
+    hotKeyIssues = controller.apply(hotKeyBindings)
+    notifyHotKeyIssues(orderedHotKeyIssues())
+  }
+
+  private func orderedHotKeyIssues() -> [HotKeyIssue] {
+    HotKeyAction.allCases.compactMap { hotKeyIssues[$0] }
+  }
+
+  private func notifyHotKeyIssues(_ issues: [HotKeyIssue]) {
+    guard !issues.isEmpty, let onHotKeyIssues else { return }
+    Task { @MainActor in onHotKeyIssues(issues) }
+  }
+
+  private func applyPeek() {
+    for blur in blurs { blur.panel.setPeeking(isPeeking) }
+  }
+
   private func hurry() {
     guard !blurs.isEmpty else { return }
     let wasSlow = fastUntil < Date()
@@ -92,7 +188,9 @@ final class BlurManager {
     guard !blurs.isEmpty else { return }
     let windows = WindowList.onScreen()
     var moved = false
-    for blur in blurs where blur.update(windows: windows, enabled: isEnabled, style: style, strength: strength) { moved = true }
+    for blur in blurs where blur.update(windows: windows, enabled: isEnabled, peeking: isPeeking, style: style, strength: strength) {
+      moved = true
+    }
     if moved { fastUntil = Date().addingTimeInterval(0.4) }
     // Nothing tells us when another app's window changes by itself, so look often while things change and rarely otherwise.
     let next = Timer(timeInterval: fastUntil > Date() ? 1.0 / 60 : 0.25, repeats: false) { [weak self] _ in
