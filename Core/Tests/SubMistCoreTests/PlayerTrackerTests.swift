@@ -49,3 +49,26 @@ private func locate(_ tracker: inout PlayerTracker, _ onScreen: [WindowSnapshot]
   #expect(PlayerTracker.window(under: area, in: [menu, tiny, elsewhere, window(1), window(2)])?.id == 1)
   #expect(PlayerTracker.window(under: Rect(x: 0, y: 1000, width: 100, height: 40), in: [window(1)]) == nil)
 }
+// Safari shows the old and the full screen window together for a moment.
+@Test func followsAFullScreenWindowNoticedWhileThePlayerWasStillVisible() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  t.remember(existing: [1])
+  t.remember(existing: [1, 9])
+  #expect(locate(&t, [window(9, screen)], existing: [1, 9]) == 9)
+}
+// Safari keeps the old window on the other Space, so the player counts as visible there.
+@Test func followsTheFullScreenWindowAgainAfterALongVisitToAnotherSpace() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  #expect(locate(&t, [window(9, screen)], existing: [1, 9]) == 9)
+  for _ in 0..<5 {
+    #expect(locate(&t, [window(1)], existing: [1, 9]) == 1)
+    t.remember(existing: [1, 9])
+  }
+  #expect(locate(&t, [window(9, screen)], existing: [1, 9]) == 9)
+}
+@Test func ignoresAWindowThatHasBeenOpenForAWhile() {
+  var t = PlayerTracker(player: window(1), existing: [1])
+  t.remember(existing: [1, 2])
+  t.remember(existing: [1, 2])
+  #expect(locate(&t, [window(2, screen)], existing: [1, 2]) == nil)
+}

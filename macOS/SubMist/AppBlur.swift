@@ -38,7 +38,7 @@ final class AppBlur: Identifiable {
       hide()
       return false
     }
-    if player.id == tracker.player, Date().timeIntervalSince(lastRemembered) > 1 {
+    if player.id == tracker.player, Date().timeIntervalSince(lastRemembered) > 5 {
       tracker.remember(existing: WindowList.existingIDs())
       lastRemembered = Date()
     }
