@@ -58,7 +58,8 @@ final class AppBlur: Identifiable {
 
   private func stack(over player: WindowSnapshot, area: Rect, windows: [WindowSnapshot]) {
     let others = windows.filter { $0.owner != Int(getpid()) }
-    let stacking = isAdjusting ? .floating : OverlayStacking.decide(windows: others, player: player.id, overlay: panel.windowNumber, area: area)
+    let stacking =
+      isAdjusting ? .floating : OverlayStacking.decide(windows: others, player: player.id, overlay: panel.windowNumber, area: area)
     switch stacking {
     case .hidden:
       hide()
@@ -68,10 +69,13 @@ final class AppBlur: Identifiable {
         panel.orderFrontRegardless()
       }
     case .directlyAbovePlayer:
-      let mine = windows.firstIndex { $0.id == panel.windowNumber }, target = windows.firstIndex { $0.id == player.id } ?? 0
-      let inPlace = panel.level == .normal && mine.map { m in
-        m < target && !windows[m..<target].contains { $0.isNormalLevel && $0.owner != Int(getpid()) && $0.frame.overlaps(area) }
-      } ?? false
+      let mine = windows.firstIndex { $0.id == panel.windowNumber }
+      let target = windows.firstIndex { $0.id == player.id } ?? 0
+      let inPlace =
+        panel.level == .normal
+        && mine.map { m in
+          m < target && !windows[m..<target].contains { $0.isNormalLevel && $0.owner != Int(getpid()) && $0.frame.overlaps(area) }
+        } ?? false
       if !inPlace {
         panel.level = .normal
         panel.order(.above, relativeTo: player.id)
@@ -80,13 +84,15 @@ final class AppBlur: Identifiable {
   }
 
   private func showAdjustPanel(_ visible: Rect) {
-    let adjust = adjustPanel ?? AdjustPanel { [weak self] from, edges, dx, dy in
-      guard let self else { return }
-      let changed = from.dragged(edges, dx: dx, dy: dy, within: playerFrame)
-      area = RelativeArea(changed, in: playerFrame)
-      adjustPanel?.cover(changed)
-      onAreaChange?()
-    }
+    let adjust =
+      adjustPanel
+      ?? AdjustPanel { [weak self] from, edges, dx, dy in
+        guard let self else { return }
+        let changed = from.dragged(edges, dx: dx, dy: dy, within: playerFrame)
+        area = RelativeArea(changed, in: playerFrame)
+        adjustPanel?.cover(changed)
+        onAreaChange?()
+      }
     adjustPanel = adjust
     adjust.cover(visible)
   }

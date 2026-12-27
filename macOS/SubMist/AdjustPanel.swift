@@ -47,17 +47,25 @@ private final class AdjustView: NSView {
   }
 
   override func resetCursorRects() {
-    let r = AdjustPanel.reach * 2, inner = bounds.insetBy(dx: r, dy: r)
+    let r = AdjustPanel.reach * 2
+    let inner = bounds.insetBy(dx: r, dy: r)
     addCursorRect(inner, cursor: .openHand)
-    for x in [bounds.minX, bounds.maxX - r] { addCursorRect(NSRect(x: x, y: inner.minY, width: r, height: inner.height), cursor: .resizeLeftRight) }
-    for y in [bounds.minY, bounds.maxY - r] { addCursorRect(NSRect(x: inner.minX, y: y, width: inner.width, height: r), cursor: .resizeUpDown) }
-    for x in [bounds.minX, bounds.maxX - r] { for y in [bounds.minY, bounds.maxY - r] { addCursorRect(NSRect(x: x, y: y, width: r, height: r), cursor: .crosshair) } }
+    for x in [bounds.minX, bounds.maxX - r] {
+      addCursorRect(NSRect(x: x, y: inner.minY, width: r, height: inner.height), cursor: .resizeLeftRight)
+    }
+    for y in [bounds.minY, bounds.maxY - r] {
+      addCursorRect(NSRect(x: inner.minX, y: y, width: inner.width, height: r), cursor: .resizeUpDown)
+    }
+    for x in [bounds.minX, bounds.maxX - r] {
+      for y in [bounds.minY, bounds.maxY - r] { addCursorRect(NSRect(x: x, y: y, width: r, height: r), cursor: .crosshair) }
+    }
   }
 
   override func mouseDown(with event: NSEvent) {
     guard let window else { return }
     let mouse = window.convertPoint(toScreen: event.locationInWindow)
-    let area = Rect(appKit: window.frame.insetBy(dx: AdjustPanel.reach, dy: AdjustPanel.reach)), point = Rect(appKit: NSRect(origin: mouse, size: .zero))
+    let area = Rect(appKit: window.frame.insetBy(dx: AdjustPanel.reach, dy: AdjustPanel.reach))
+    let point = Rect(appKit: NSRect(origin: mouse, size: .zero))
     drag = (mouse, area, area.edges(nearX: point.x, y: point.y, reach: AdjustPanel.reach))
   }
 

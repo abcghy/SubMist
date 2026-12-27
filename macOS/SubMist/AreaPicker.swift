@@ -32,7 +32,7 @@ final class AreaPicker {
   }
 
   private func end(_ area: Rect?) {
-    panels.forEach { $0.orderOut(nil) }
+    for panel in panels { panel.orderOut(nil) }
     panels = []
     let finish = self.finish
     self.finish = nil
@@ -77,7 +77,8 @@ private final class PickerView: NSView {
   override func mouseUp(with event: NSEvent) {
     guard let start, let window else { return }
     self.start = nil
-    let a = window.convertPoint(toScreen: start), b = window.convertPoint(toScreen: event.locationInWindow)
+    let a = window.convertPoint(toScreen: start)
+    let b = window.convertPoint(toScreen: event.locationInWindow)
     let drawn = Rect(appKit: NSRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
     if let area = Rect(draggedFrom: drawn.x, drawn.y, to: drawn.x + drawn.width, drawn.y + drawn.height) {
       finish?(area)

@@ -29,7 +29,10 @@ extension Rect {
   /// This area after dragging `edges` by an offset, kept inside `bounds` and above the minimum size.
   public func dragged(_ edges: AreaEdges, dx: Double, dy: Double, within bounds: Rect) -> Rect {
     func clamp(_ v: Double, _ low: Double, _ high: Double) -> Double { max(low, min(v, max(low, high))) }
-    let right = x + width, bottom = y + height, maxX = bounds.x + bounds.width, maxY = bounds.y + bounds.height
+    let right = x + width
+    let bottom = y + height
+    let maxX = bounds.x + bounds.width
+    let maxY = bounds.y + bounds.height
     if edges.isEmpty {
       return Rect(x: clamp(x + dx, bounds.x, maxX - width), y: clamp(y + dy, bounds.y, maxY - height), width: width, height: height)
     }

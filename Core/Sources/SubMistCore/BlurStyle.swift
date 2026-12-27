@@ -18,7 +18,12 @@ public enum BlurStrength: String, Codable, CaseIterable, Sendable {
   /// Blur radius in points. It grows with the area, because taller areas hold larger text: a radius that hides
   /// small subtitles leaves large ones readable. Even `light` has to make text unreadable.
   public func radius(areaHeight: Double) -> Double {
-    let share = switch self { case .light: 0.3; case .medium: 0.45; case .strong: 0.65 }
+    let share =
+      switch self {
+      case .light: 0.3
+      case .medium: 0.45
+      case .strong: 0.65
+      }
     return max(16, min(areaHeight * share, 80))
   }
 }

@@ -7,7 +7,9 @@ import AppKit
 
   func open() {
     let n = CommandLine.arguments[1...4].map { Double($0)! }
-    window = NSWindow(contentRect: NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    window = NSWindow(
+      contentRect: NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.title = title
     window.collectionBehavior = .fullScreenPrimary
@@ -17,11 +19,15 @@ import AppKit
 
   func obey(_ command: String) {
     switch command {
-    case "front": NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+    case "front":
+      NSApp.activate(ignoringOtherApps: true)
+      window.makeKeyAndOrderFront(nil)
     case "move": window.setFrameOrigin(NSPoint(x: window.frame.minX - 70, y: window.frame.minY + 40))
     case "minimise": window.miniaturize(nil)
     case "restore": window.deminiaturize(nil)
-    case "fullscreen": obey("front"); window.toggleFullScreen(nil)
+    case "fullscreen":
+      obey("front")
+      window.toggleFullScreen(nil)
     case "close": window.close()
     case "open": open()
     default: break

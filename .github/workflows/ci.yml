@@ -37,6 +37,17 @@ jobs:
           echo "core=$(changed '^(Core|\.github)/')" >> "$GITHUB_OUTPUT"
           echo "app=$(changed '^(Core|macOS|\.github)/')" >> "$GITHUB_OUTPUT"
 
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift format lint --strict -r Core macOS/SubMist macOS/Checks
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
   core:
     name: Core (${{ matrix.os }})
     needs: changes
@@ -61,7 +72,7 @@ jobs:
       - run: swift test --package-path Core
 
   # Intel machines start within seconds. The Apple silicon ones often take 5 to 15 minutes or never start.
-  # Apple silicon is still compiled here, but only run by developers, with macOS/Checks/run.sh.
+  # Apple silicon and Liquid Glass are compiled here, but only looked at by developers, with macOS/Checks/run.sh.
   app:
     name: macOS app (${{ matrix.os }})
     needs: changes
@@ -99,11 +110,14 @@ jobs:
       - name: Test Core
         if: matrix.os == 'macos-15-intel' # the faster of the two; most of the time goes into starting Xcode
         run: swift test --package-path Core
+      - name: Check blur windows
+        if: matrix.os == 'macos-15-intel'
+        run: macOS/Checks/run.sh
 
   # The one check that has to pass before merging. Jobs skipped by "Changes" count as passed.
   all:
     name: All checks
-    needs: [changes, core, app]
+    needs: [changes, lint, core, app]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

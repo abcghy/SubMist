@@ -2,6 +2,10 @@
 # Builds the app's own sources together with the checks and runs them. Windows will flash on screen for about 40 seconds.
 # Usage: macOS/Checks/run.sh [film-frame.png]
 set -e
+# Several working copies may share one desktop, and their windows would cover each other. So wait for our turn.
+if [ -z "${SUBMIST_CHECKS_LOCKED:-}" ] && [ -x /usr/bin/lockf ]; then
+  SUBMIST_CHECKS_LOCKED=1 exec /usr/bin/lockf -k "/tmp/submist-checks-$(id -u).lock" "$0" "$@"
+fi
 cd "$(dirname "$0")/../.."
 out=macOS/build/checks
 mkdir -p "$out"
