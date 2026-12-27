@@ -11,6 +11,20 @@ final class BlurManager {
   private(set) var profileFileError = false
   @ObservationIgnored private var profileFile: ProfileFile?
   @ObservationIgnored private var pendingRestore: NSRunningApplication?
+  @ObservationIgnored private let browser: BrowserAccess
+  @ObservationIgnored private var lookup: Task<Void, Never>?
+  @ObservationIgnored private var pendingProfile: SavedAppProfile?
+  private(set) var permissions: [pid_t: Bool] = [:]
+  var rememberWebsites: Bool {
+    didSet {
+      defaults.set(rememberWebsites, forKey: "rememberWebsites")
+      if !rememberWebsites {
+        permissions.removeAll()
+        for blur in blurs where blur.domain != nil { detach(blur) }
+      }
+      restoreFrontApp()
+    }
+  }
   var isEnabled = true {
     didSet {
       if !isEnabled { endAllPeeks() }
@@ -52,8 +66,13 @@ final class BlurManager {
   @ObservationIgnored private var fastUntil = Date.distantPast
   @ObservationIgnored private var observers: [Any] = []
 
-  init(defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil, onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil) {
+  init(
+    defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil, browser: BrowserAccess = BrowserAccess(),
+    onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil
+  ) {
     self.defaults = defaults
+    self.browser = browser
+    rememberWebsites = defaults.bool(forKey: "rememberWebsites")
     self.onHotKeyIssues = onHotKeyIssues
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
@@ -225,7 +244,7 @@ final class BlurManager {
   }
 
   func remove(_ blur: AppBlur) {
-    if let id = blur.bundleIdentifier {
+    if let id = blur.profileID {
       deleteProfile(id)
     } else {
       detach(blur)
@@ -233,9 +252,10 @@ final class BlurManager {
   }
 
   func deleteProfile(_ id: String) {
-    for blur in blurs where blur.bundleIdentifier == id { detach(blur) }
+    for blur in blurs where blur.profileID == id { detach(blur) }
     profiles.remove(id)
     persist()
+    restoreFrontApp()
   }
 
   func editProfile(_ id: String, change: (inout SavedAppProfile) -> Void) {
@@ -243,7 +263,7 @@ final class BlurManager {
     change(&profile)
     profiles.save(profile)
     persist()
-    if let blur = blurs.first(where: { $0.bundleIdentifier == id }) {
+    if let blur = blurs.first(where: { $0.profileID == id }) {
       if blur.style != profile.style { blur.style = profile.style }
       if blur.strength != profile.strength { blur.strength = profile.strength }
       if blur.isShown != profile.isEnabled { setShown(profile.isEnabled, for: blur) }
@@ -265,8 +285,8 @@ final class BlurManager {
   private func save(_ blur: AppBlur) {
     guard let id = blur.bundleIdentifier else { return }
     let profile = SavedAppProfile(
-      bundleIdentifier: id, area: blur.area, style: blur.style, strength: blur.strength, isEnabled: blur.isShown)
-    guard profiles[id] != profile else { return }
+      bundleIdentifier: id, area: blur.area, style: blur.style, strength: blur.strength, isEnabled: blur.isShown, domain: blur.domain)
+    guard profiles[profile.id] != profile else { return }
     profiles.save(profile)
     persist()
   }
@@ -286,13 +306,21 @@ final class BlurManager {
       return
     }
     let id = NSRunningApplication(processIdentifier: pid_t(player.owner))?.bundleIdentifier
-    let saved = id.flatMap { profiles[$0] }
+    let pid = pid_t(player.owner)
+    var domain: WebsiteDomain?
+    if rememberWebsites, let id, browser.supports(id), permissions[pid] == true,
+      PlayerTracker.frontPlayer(owner: player.owner, in: windows)?.id == player.id
+    {
+      domain = browser.read(pid, id)
+    }
+    let saved = id.flatMap { profiles.match($0, domain: domain) }
     for old in blurs where old.owner == player.owner || (id != nil && old.bundleIdentifier == id) { detach(old) }
     let relative = RelativeArea(area.clamped(within: player.frame), in: player.frame)
-    let blur = AppBlur(area: relative, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength)
+    let blur = AppBlur(area: relative, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength, domain: domain)
     attach(blur)
     save(blur)
     isEnabled = true
+    if domain != nil { restoreFrontApp() }
     if animatedFromSelection { blur.panel.animateFromSelection() }
   }
 
@@ -310,28 +338,83 @@ final class BlurManager {
     blurs.append(blur)
   }
 
-  private func restoreFrontApp() {
-    pendingRestore = nil
-    if let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier,
-      profiles[id]?.isEnabled == true, !blurs.contains(where: { $0.bundleIdentifier == id && $0.isRunning })
-    {
-      // Activation can precede the first window by several seconds.
-      pendingRestore = app
+  var runningBrowsers: [NSRunningApplication] {
+    NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier.map(browser.supports) == true }
+  }
+
+  func updateBrowserPermissions() {
+    guard rememberWebsites else { return }
+    for app in runningBrowsers {
+      checkPermission(app, prompt: false)
     }
+  }
+
+  func requestAccess(_ app: NSRunningApplication) {
+    checkPermission(app, prompt: true)
+  }
+
+  private func checkPermission(_ app: NSRunningApplication, prompt: Bool) {
+    guard rememberWebsites, let id = app.bundleIdentifier, browser.supports(id) else { return }
+    let pid = app.processIdentifier
+    Task { [weak self, browser] in
+      let granted = await Task.detached { browser.permission(pid, prompt) }.value
+      guard let self, rememberWebsites, !app.isTerminated else { return }
+      permissions[pid] = granted
+      restoreFrontApp()
+    }
+  }
+
+  private func restoreFrontApp() {
+    lookup?.cancel()
+    pendingRestore = nil
+    pendingProfile = nil
+    guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier else {
+      refresh()
+      return
+    }
+    guard rememberWebsites, browser.supports(id) else {
+      restore(app, profile: profiles[id])
+      return
+    }
+    let pid = app.processIdentifier
+    let hasSites = profiles.websites.contains { $0.bundleIdentifier == id }
+    if !hasSites { restore(app, profile: profiles[id]) }
+    // Only the Settings button may prompt. Never put browser I/O on the window tracking timer.
+    lookup = Task { [weak self, browser] in
+      repeat {
+        let (allowed, domain) = await Task.detached {
+          let allowed = browser.permission(pid, false)
+          return (allowed, allowed && hasSites ? browser.read(pid, id) : nil)
+        }.value
+        guard !Task.isCancelled, app.isActive, !app.isTerminated else { return }
+        if self?.permissions[pid] != allowed { self?.permissions[pid] = allowed }
+        guard hasSites, let store = self?.profiles else { return }
+        self?.restore(app, profile: store.match(id, domain: domain))
+        guard allowed, self != nil else { return }
+        try? await Task.sleep(for: .seconds(2))
+      } while !Task.isCancelled
+    }
+  }
+
+  private func restore(_ app: NSRunningApplication, profile: SavedAppProfile?) {
+    if let live = blurs.first(where: { $0.bundleIdentifier == app.bundleIdentifier && $0.isRunning }) {
+      guard live.profileID != profile?.id else { return }
+      detach(live)
+    }
+    pendingRestore = profile?.isEnabled == true ? app : nil
+    pendingProfile = profile
     refresh()
   }
 
   private func restoreIfReady(_ windows: [WindowSnapshot]) {
-    guard let app = pendingRestore else { return }
-    guard app.isActive, let id = app.bundleIdentifier, let profile = profiles[id], profile.isEnabled,
-      !blurs.contains(where: { $0.bundleIdentifier == id })
-    else {
+    guard let app = pendingRestore, let profile = pendingProfile else { return }
+    guard app.isActive, !blurs.contains(where: { $0.bundleIdentifier == app.bundleIdentifier }) else {
       pendingRestore = nil
       return
     }
     guard let player = PlayerTracker.frontPlayer(owner: Int(app.processIdentifier), in: windows) else { return }
     pendingRestore = nil
-    attach(AppBlur(area: profile.area, player: player, style: profile.style, strength: profile.strength))
+    attach(AppBlur(area: profile.area, player: player, style: profile.style, strength: profile.strength, domain: profile.domain))
   }
 
   func refresh() {

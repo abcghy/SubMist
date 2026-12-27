@@ -3,6 +3,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SubMistCore
+import os
 
 setbuf(stdout, nil)
 @MainActor var failures = 0
@@ -108,6 +109,73 @@ setbuf(stdout, nil)
   check(live.panel.isVisible, "enabling a saved profile shows its blur")
   restored.deleteProfile(id)
   check(restored.blurs.isEmpty && !live.panel.isVisible && (try? file.load().apps.isEmpty) == true, "deletion removes live and saved blur")
+  let access = BrowserAccess()
+  check(
+    [
+      "com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
+      "com.vivaldi.Vivaldi", "org.chromium.Chromium",
+    ].allSatisfy(access.supports) && !access.supports("org.mozilla.firefox") && !access.supports(id),
+    "only supported browsers use Automation")
+  let state = OSAllocatedUnfairLock(initialState: (allowed: false, prompts: 0, reads: 0, site: WebsiteDomain("example.com")))
+  let mock = BrowserAccess(
+    supports: { $0 == id },
+    permission: { _, prompt in
+      state.withLock {
+        if prompt { $0.prompts += 1 }
+        return $0.allowed
+      }
+    },
+    read: { _, _ in
+      state.withLock {
+        $0.reads += 1
+        return $0.site
+      }
+    })
+  restored.unregisterHotKeys()
+  let manager = BlurManager(defaults: defaults, profileFile: file, browser: mock)
+  defer {
+    manager.unregisterHotKeys()
+    manager.rememberWebsites = false
+  }
+  let pid = stand.process.processIdentifier
+  let box = Rect(x: frame.x + 90, y: frame.y + 180, width: 420, height: 60)
+  manager.add(box)
+  let fallback = manager.profiles[id]
+  manager.rememberWebsites = true
+  check(wait(2) { manager.permissions[pid] == false } != nil, "denied browser access is detected without prompting")
+  manager.add(box)
+  check(
+    manager.profiles[id] == fallback && manager.blurs.first?.panel.isVisible == true && state.withLock { $0.reads == 0 && $0.prompts == 0 },
+    "manual blur works without access or URL reads")
+  state.withLock { $0.allowed = true }
+  manager.updateBrowserPermissions()
+  check(wait(2) { manager.permissions[pid] == true } != nil, "permission can be restored")
+  manager.add(Rect(x: frame.x + 80, y: frame.y + 280, width: 520, height: 65))
+  guard let site = manager.profiles.websites.first else {
+    check(false, "website saved")
+    return
+  }
+  manager.editProfile(site.id) { $0.style = .solid }
+  check(
+    manager.blurs.first?.style == .solid && site.area != fallback?.area && (try? file.load()[id]) == fallback,
+    "website edit leaves app profile intact")
+  state.withLock { $0.site = WebsiteDomain("second.example.com") }
+  check(wait(3) { manager.blurs.first?.area == fallback?.area } != nil, "unmatched tab restores app area")
+  manager.add(box)
+  state.withLock { $0.site = site.domain }
+  check(
+    wait(3) { manager.blurs.first?.area == site.area && manager.blurs.first?.style == .solid } != nil,
+    "switching back restores website area and style")
+  state.withLock { $0.allowed = false }
+  check(
+    wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
+    "revocation returns to app settings")
+  let reads = state.withLock { $0.reads }
+  spin(2.2)
+  check(state.withLock { $0.reads == reads && $0.prompts == 0 }, "denial stops polling without prompting")
+  manager.deleteProfile(site.id)
+  check((try? file.load().websites.count) == 1 && manager.profiles[id] == fallback, "website removal preserves other settings")
+
 }
 
 @MainActor func runChecks() {

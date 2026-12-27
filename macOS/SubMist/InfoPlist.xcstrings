@@ -1,0 +1,13 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSAppleEventsUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "SubMist reads the active tab to remember blur settings by domain. Only the domain is saved."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "SubMist 读取当前标签页，按域名记住模糊设置。只保存域名。"}}
+      }
+    }
+  },
+  "version": "1.0"
+}

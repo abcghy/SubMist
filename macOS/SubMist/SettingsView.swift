@@ -759,49 +759,75 @@ private struct AppsSettingsTab: View {
       Text(preferences.localized("App settings could not be saved. Changes are temporary."))
         .foregroundStyle(.secondary).padding()
     }
-    if manager.blurs.isEmpty && manager.profiles.apps.isEmpty {
-      ContentUnavailableView {
-        Label(preferences.localized("No Apps Blurred Yet"), systemImage: "captions.bubble")
-      } description: {
-        Text(preferences.localized("Draw a blur area over a video player to see and manage it here."))
-      } actions: {
-        Button(preferences.localized("Draw Area to Blur…")) {
-          onDrawArea()
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else {
-      Form {
-        if !manager.isEnabled {
-          Section {
-            HStack(spacing: 8) {
-              Image(systemName: "eye.slash")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-              Text(preferences.localized("All blurs are currently hidden."))
-                .foregroundStyle(.secondary)
-              Spacer()
-              Button(preferences.localized("Show Blur")) {
-                manager.isEnabled = true
+    Form {
+      Section {
+        Toggle(preferences.localized("Remember blur by website"), isOn: $manager.rememberWebsites)
+        if manager.rememberWebsites {
+          Text(
+            preferences.localized(
+              "Open Safari or a Chromium browser and allow access below. Draw a new area on each site. Only the domain is saved.")
+          )
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          ForEach(manager.runningBrowsers, id: \.processIdentifier) { app in
+            let name = app.localizedName ?? app.bundleIdentifier ?? ""
+            LabeledContent(name) {
+              if manager.permissions[app.processIdentifier] == true {
+                Text(preferences.localized("Allowed"))
+              } else {
+                Button(preferences.localized("Allow Access…")) { manager.requestAccess(app) }
+                  .accessibilityLabel(preferences.localized("Allow access to \(name)"))
               }
-              .controlSize(.small)
             }
           }
+          Text(
+            preferences.localized(
+              "Without access, SubMist uses app settings. To restore access, go to System Settings → Privacy & Security → Automation.")
+          )
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(manager.profiles.apps) { profile in
-          SavedProfileSection(profile: profile, manager: manager, preferences: preferences)
+      }
+      if manager.blurs.isEmpty && manager.profiles.apps.isEmpty && manager.profiles.websites.isEmpty {
+        Section(preferences.localized("No Apps Blurred Yet")) {
+          Text(preferences.localized("Draw a blur area over a video player to see and manage it here."))
+          Button(preferences.localized("Draw Area to Blur…"), action: onDrawArea)
         }
-        let temporary = manager.blurs.filter { $0.bundleIdentifier == nil }
-        if !temporary.isEmpty {
-          Section(preferences.localized("This Session Only")) {
-            ForEach(temporary) { blur in
-              AppBlurRow(blur: blur, manager: manager, preferences: preferences)
+      }
+      ForEach(manager.profiles.websites.sorted { $0.id < $1.id }) { profile in
+        SavedProfileSection(profile: profile, manager: manager, preferences: preferences)
+      }
+      if !manager.isEnabled {
+        Section {
+          HStack(spacing: 8) {
+            Image(systemName: "eye.slash")
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            Text(preferences.localized("All blurs are currently hidden."))
+              .foregroundStyle(.secondary)
+            Spacer()
+            Button(preferences.localized("Show Blur")) {
+              manager.isEnabled = true
             }
+            .controlSize(.small)
           }
         }
       }
-      .formStyle(.grouped)
+      ForEach(manager.profiles.apps) { profile in
+        SavedProfileSection(profile: profile, manager: manager, preferences: preferences)
+      }
+      let temporary = manager.blurs.filter { $0.bundleIdentifier == nil }
+      if !temporary.isEmpty {
+        Section(preferences.localized("This Session Only")) {
+          ForEach(temporary) { blur in
+            AppBlurRow(blur: blur, manager: manager, preferences: preferences)
+          }
+        }
+      }
     }
+    .formStyle(.grouped)
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      manager.updateBrowserPermissions()
+    }
+    .task(id: manager.rememberWebsites) { manager.updateBrowserPermissions() }
   }
 }
 
@@ -811,8 +837,11 @@ private struct SavedProfileSection: View {
   let preferences: AppPreferences
 
   private var name: String {
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: profile.id) else { return profile.id }
-    return FileManager.default.displayName(atPath: url.path)
+    let app =
+      NSWorkspace.shared.urlForApplication(withBundleIdentifier: profile.bundleIdentifier).map {
+        FileManager.default.displayName(atPath: $0.path)
+      } ?? profile.bundleIdentifier
+    return profile.domain.map { "\($0.name) · \(app)" } ?? app
   }
 
   private func binding<Value>(_ key: WritableKeyPath<SavedAppProfile, Value>) -> Binding<Value> {
