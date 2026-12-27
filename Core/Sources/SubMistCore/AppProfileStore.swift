@@ -3,6 +3,8 @@ public struct SavedAppProfile: Codable, Equatable, Sendable, Identifiable {
   public let domain: WebsiteDomain?
   public var id: String { bundleIdentifier + (domain.map { "/" + $0.name } ?? "") }
   public var area: RelativeArea
+  public var resizeBehavior: ResizeBehavior?
+  public var referenceSize: Size?
   public var style: BlurStyle
   public var strength: BlurStrength
   public var isEnabled: Bool
@@ -20,7 +22,8 @@ public struct SavedAppProfile: Codable, Equatable, Sendable, Identifiable {
   }
 
   fileprivate var isValid: Bool {
-    !bundleIdentifier.isEmpty && !bundleIdentifier.contains("/") && area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0
+    if let referenceSize, !(referenceSize.width > 0 && referenceSize.height > 0) { return false }
+    return !bundleIdentifier.isEmpty && !bundleIdentifier.contains("/") && area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0
       && area.x + area.width <= 1.0000001 && area.y + area.height <= 1.0000001
   }
 }

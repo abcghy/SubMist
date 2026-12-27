@@ -329,6 +329,12 @@ private struct GeneralSettingsTab: View {
         }
       }
 
+      Section {
+        ResizePicker(
+          selection: Binding(get: { manager.defaultResizeBehavior }, set: { manager.defaultResizeBehavior = $0 ?? .proportional }),
+          preferences: preferences, allowsDefault: false)
+      }
+
       Section(preferences.localized("Subtitle Detection")) {
         SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
         Text(
@@ -877,6 +883,7 @@ private struct SavedProfileSection: View {
     Section(name) {
       Toggle(preferences.localized("Show Blur"), isOn: binding(\.isEnabled))
         .accessibilityLabel(preferences.localized("Show blur for \(name)"))
+      ResizePicker(selection: binding(\.resizeBehavior), preferences: preferences, allowsDefault: true)
       AppStylePickers(style: binding(\.style), strength: binding(\.strength), preferences: preferences)
       Button(role: .destructive) {
         manager.deleteProfile(profile.id)
@@ -884,6 +891,29 @@ private struct SavedProfileSection: View {
         Label(preferences.localized("Remove"), systemImage: "trash")
       }
       .accessibilityLabel(preferences.localized("Remove \(name)"))
+    }
+  }
+}
+
+private struct ResizePicker: View {
+  @Binding var selection: ResizeBehavior?
+  let preferences: AppPreferences
+  let allowsDefault: Bool
+
+  var body: some View {
+    Picker(preferences.localized("When the Player Resizes"), selection: $selection) {
+      if allowsDefault {
+        Text(preferences.localized("Use Global Default")).tag(ResizeBehavior?.none)
+      }
+      Text(preferences.localized("Scale Proportionally")).tag(ResizeBehavior?.some(.proportional))
+      Text(preferences.localized("Keep Size and Bottom Margin")).tag(ResizeBehavior?.some(.keepSize))
+      Text(preferences.localized("Detect Subtitles Again")).tag(ResizeBehavior?.some(.redetect))
+    }
+    if selection == .redetect {
+      Text(preferences.localized("Automatic detection requires Screen Recording access. Without it, the blur scales proportionally."))
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 }

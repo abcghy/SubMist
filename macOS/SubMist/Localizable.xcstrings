@@ -181,6 +181,16 @@
         }
       }
     },
+    "Automatic detection requires Screen Recording access. Without it, the blur scales proportionally.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动重新识别需要已开启屏幕录制权限。未开启时，模糊条会等比例缩放。"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "zh-Hans": {
@@ -367,6 +377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别字幕"
+          }
+        }
+      }
+    },
+    "Detect Subtitles Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新识别字幕"
           }
         }
       }
@@ -687,6 +707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅日文"
+          }
+        }
+      }
+    },
+    "Keep Size and Bottom Margin": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持尺寸贴底"
           }
         }
       }
@@ -1141,6 +1171,16 @@
         }
       }
     },
+    "Scale Proportionally": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等比例缩放"
+          }
+        }
+      }
+    },
     "Screen & System Audio Recording": {
       "localizations": {
         "zh-Hans": {
@@ -1451,6 +1491,16 @@
         }
       }
     },
+    "Use Global Default": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随全局默认"
+          }
+        }
+      }
+    },
     "Welcome to SubMist": {
       "localizations": {
         "zh-Hans": {
@@ -1467,6 +1517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别到双语字幕时，无论上下顺序如何，都只遮挡所选语言。"
+          }
+        }
+      }
+    },
+    "When the Player Resizes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放器窗口缩放时"
           }
         }
       }

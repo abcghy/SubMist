@@ -4,7 +4,7 @@ import SubMistCore
 import SwiftUI
 
 /// Screen recording permission, which only subtitle detection needs. Launching, drawing and blurring must never get
-/// here: nothing talks to the system about it until `ensure` is called, not even to look.
+/// here unless the user opted into automatic subtitle detection.
 @MainActor
 @Observable
 final class ScreenCapturePermission: NSObject, NSWindowDelegate {
@@ -36,13 +36,27 @@ final class ScreenCapturePermission: NSObject, NSWindowDelegate {
     self.system = system
   }
 
+  // Cache denial so dragging windows never polls TCC. A positive hint still needs a fresh preflight.
+  @ObservationIgnored private var mayCapture = false
+
+  func prepareAutomaticDetection() {
+    mayCapture = system.canCapture()
+  }
+
+  func canDetectAutomatically() -> Bool {
+    guard mayCapture, flow.page == nil else { return false }
+    prepareAutomaticDetection()
+    return mayCapture
+  }
+
   /// Calls `onGranted` when SubMist may capture the screen, at once if it already may. Otherwise shows the guide, which
   /// ends in `onGranted`, in `onFallbackToManualDraw`, or in neither when the user puts it off.
   func ensure(onGranted: @escaping () -> Void, onFallbackToManualDraw: @escaping () -> Void) {
     self.onGranted = onGranted
     onDrawManually = onFallbackToManualDraw
+    mayCapture = system.canCapture()
     let access = ScreenCaptureAccess(
-      canCapture: system.canCapture(), hasRequested: defaults.bool(forKey: Self.requestedKey),
+      canCapture: mayCapture, hasRequested: defaults.bool(forKey: Self.requestedKey),
       hasRequestedThisRun: hasRequestedThisRun)
     send(.detectionWanted(access))
   }
@@ -61,7 +75,9 @@ final class ScreenCapturePermission: NSObject, NSWindowDelegate {
         hasRequestedThisRun = true
         send(.requestReturned(granted: system.requestAccess()))
       case .openSettings: system.openSettings()
-      case .detectSubtitles: onGranted?()
+      case .detectSubtitles:
+        mayCapture = true
+        onGranted?()
       case .drawManually: onDrawManually?()
       }
     }
