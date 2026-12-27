@@ -10,6 +10,7 @@ SubMist 是 macOS 菜单栏应用，用模糊遮住视频里的硬字幕，帮�
 | 怎么领任务、交接、提交、合并 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 怎么审查 | [REVIEW.md](REVIEW.md) |
 | 代码怎么分工、为什么这样做 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 维护者已经决定了什么，不要再争论 | [docs/DECISIONS.md](docs/DECISIONS.md) |
 | 界面长什么样、动画和尺寸 | [docs/design/README.md](docs/design/README.md) |
 
 ## 目录
