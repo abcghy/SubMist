@@ -78,6 +78,51 @@ func read(_ image: CGImage) -> String {
       rows.append((name, image))
     }
   }
+
+  // Verify peeking reveals subtitles on real pixels and closing restores unreadable blur (including Gaussian radius).
+  func waitUntil(_ limit: Double, _ done: () -> Bool) {
+    let deadline = Date().addingTimeInterval(limit)
+    while Date() < deadline && !done() { spin(0.01) }
+  }
+  scene.size = 40
+  scene.needsDisplay = true
+  let peekHeight = (40.0 * 1.6).rounded()
+  let wf = window.frame
+  let peekArea = Rect(appKit: NSRect(x: wf.minX + 10, y: wf.midY - peekHeight / 2, width: wf.width - 20, height: peekHeight))
+  for (label, style, strength) in [
+    ("glass", BlurStyle.glass, BlurStrength.medium), ("gaussian medium", .gaussian, .medium), ("solid", .solid, .medium),
+  ] {
+    let panel = BlurPanel()
+    panel.cover(peekArea, style: style, strength: strength)
+    panel.level = .floating
+    panel.orderFrontRegardless()
+    var p: [UnsafeRawPointer?] = [panel.windowNumber, window.windowNumber].map { UnsafeRawPointer(bitPattern: UInt($0)) }
+    let list = CFArrayCreate(nil, &p, 2, nil)!
+    func capture() -> CGImage {
+      CGImage(
+        windowListFromArrayScreenBounds: CGRect(x: peekArea.x, y: peekArea.y, width: peekArea.width, height: peekArea.height),
+        windowArray: list, imageOption: [.bestResolution])!
+    }
+    spin(0.3)
+    let before = read(capture())
+    panel.setPeeking(true)
+    waitUntil(1.2) { panel.peekVisibility == 0 }
+    spin(0.1)
+    let during = read(capture())
+    panel.setPeeking(false)
+    waitUntil(1.5) { panel.peekVisibility == 1 }
+    spin(0.1)
+    let afterImage = capture()
+    let after = read(afterImage)
+    panel.orderOut(nil)
+    if !before.isEmpty || during.isEmpty || !after.isEmpty { readable += 1 }
+    let name = "\(label) after peek, 40 pt"
+    print(
+      name.padding(toLength: 26, withPad: " ", startingAt: 0),
+      "before:\(before.isEmpty ? "-" : "READS") during:\(during.isEmpty ? "UNREADABLE" : "ok") after:\(after.isEmpty ? "-" : "READS: \(after)")"
+    )
+    if style != .solid { rows.append((name, afterImage)) }
+  }
   let scale = 1200 / width
   let heights: [Double] = rows.map { Double($0.1.height) / 2 * scale }
   let total: Double = heights.reduce(0, +) + 16 * Double(rows.count)

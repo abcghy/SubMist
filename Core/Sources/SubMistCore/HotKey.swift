@@ -35,16 +35,23 @@ public struct HotKey: Codable, Hashable, Sendable {
     self.modifiers = modifiers
   }
 
-  /// Function keys F1–F20 (macOS virtual key codes), which are safe to bind without modifiers.
+  /// Function keys F1–F20 (macOS virtual key codes), which are safe for one-shot actions without modifiers.
   public static let functionKeyCodes: Set<UInt32> = [
     122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,  // F1–F12
     105, 107, 113, 106, 64, 79, 80, 90,  // F13–F20
   ]
 
-  /// Global shortcuts must include Command, Option or Control so they do not hijack ordinary typing,
-  /// unless the key itself is a function key (F1–F20).
-  public var isValid: Bool {
-    !modifiers.intersection([.command, .option, .control]).isEmpty || Self.functionKeyCodes.contains(keyCode)
+  /// Global shortcuts must include Command, Option or Control so they do not hijack ordinary typing.
+  /// One-shot actions may also bind a bare function key; hold-to-peek always requires a primary modifier
+  /// so release can be verified via `NSEvent.modifierFlags` without Input Monitoring permission if key-up is lost.
+  public func isValid(for action: HotKeyAction) -> Bool {
+    let hasPrimaryModifier = !modifiers.intersection([.command, .option, .control]).isEmpty
+    switch action {
+    case .toggleBlur:
+      return hasPrimaryModifier || Self.functionKeyCodes.contains(keyCode)
+    case .peek:
+      return hasPrimaryModifier
+    }
   }
 }
 
@@ -88,11 +95,31 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
     }
     return nil
   }
+
+  /// Checks whether `hotKey` is valid for `action` and does not duplicate another action.
+  public func validate(_ hotKey: HotKey?, for action: HotKeyAction) -> HotKeyIssue? {
+    guard let hotKey else { return nil }
+    if !hotKey.isValid(for: action) {
+      return HotKeyIssue(action: action, hotKey: hotKey, kind: .invalid)
+    }
+    if let other = conflictingAction(for: hotKey, excluding: action) {
+      return HotKeyIssue(action: action, hotKey: hotKey, kind: .duplicate(other))
+    }
+    return nil
+  }
+
+  /// Applies `hotKey` to `action` only when valid and non-duplicate; preserves existing bindings otherwise.
+  @discardableResult
+  public mutating func update(_ hotKey: HotKey?, for action: HotKeyAction) -> HotKeyIssue? {
+    if let issue = validate(hotKey, for: action) { return issue }
+    self[action] = hotKey
+    return nil
+  }
 }
 
 /// Why a global shortcut could not be registered.
 public enum HotKeyIssueKind: Equatable, Sendable {
-  /// Missing a primary modifier (Command, Option or Control) on a non-function key.
+  /// Missing a required primary modifier (or not a function key for one-shot actions).
   case invalid
   /// Already assigned to another SubMist action.
   case duplicate(HotKeyAction)

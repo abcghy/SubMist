@@ -104,17 +104,29 @@ final class BlurManager {
     hotKeyBindings[action].map(HotKeys.displayString(for:))
   }
 
+  func hotKeyCarbonID(for action: HotKeyAction) -> UInt32? {
+    hotKeys?.carbonID(for: action)
+  }
+
+  func unregisterHotKeys() {
+    hotKeys?.unregisterAll()
+  }
+
+  /// Updates the shortcut for `action`. When the candidate is invalid or conflicts with another action,
+  /// macOS, or another app, the existing working binding and saved preferences are left untouched.
   @discardableResult
   func setHotKey(_ hotKey: HotKey?, for action: HotKeyAction) -> HotKeyIssue? {
+    if let issue = hotKeys?.set(hotKey, for: action, in: hotKeyBindings) {
+      if hotKeys?.isRegistered(action) != true {
+        hotKeyIssues[action] = issue
+      }
+      notifyHotKeyIssues([issue])
+      return issue
+    }
     hotKeyBindings[action] = hotKey
     HotKeys.saveBindings(hotKeyBindings, to: defaults)
-    // Register untouched actions first so a duplicate keeps the existing action working.
-    let order = HotKeyAction.allCases.filter { $0 != action } + [action]
-    hotKeyIssues = hotKeys?.apply(hotKeyBindings, priorityOrder: order) ?? [:]
-    if let issue = hotKeyIssues[action] {
-      notifyHotKeyIssues([issue])
-    }
-    return hotKeyIssues[action]
+    hotKeyIssues.removeValue(forKey: action)
+    return nil
   }
 
   func resetHotKeys() {

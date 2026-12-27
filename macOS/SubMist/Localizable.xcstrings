@@ -32,6 +32,16 @@
         }
       }
     },
+    "%@ (%@) needs Command, Option, or Control.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）需要包含 Command、Option 或 Control。"
+          }
+        }
+      }
+    },
     "%@ (%@) needs Command, Option, or Control, or a function key.": {
       "localizations": {
         "zh-Hans": {

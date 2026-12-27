@@ -206,7 +206,8 @@ setbuf(stdout, nil)
 
   // Global shortcuts: Carbon event handler, toggle, peek, interruption, conflicts and persistence
   check(manager.hotKeyIssues.isEmpty, "default global shortcuts register without conflict", "\(manager.hotKeyIssues)")
-  func sendHotKeyEvent(id: UInt32, kind: Int) {
+  func sendHotKeyEvent(_ action: HotKeyAction, on target: BlurManager = manager, kind: Int) {
+    guard let id = target.hotKeyCarbonID(for: action) else { return }
     var event: EventRef?
     guard
       CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kind), 0, EventAttributes(kEventAttributeNone), &event) == noErr,
@@ -219,18 +220,18 @@ setbuf(stdout, nil)
     SendEventToEventTarget(event, GetEventDispatcherTarget())
     ReleaseEvent(event)
   }
-  sendHotKeyEvent(id: 1, kind: kEventHotKeyPressed)
+  sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
   check(wait(1) { !manager.isEnabled && !panel.isVisible } != nil, "toggle hotkey event hides the panel")
-  sendHotKeyEvent(id: 1, kind: kEventHotKeyPressed)
+  sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
   check(wait(1) { manager.isEnabled && panel.isVisible && covered() } != nil, "toggle hotkey event restores the panel")
 
-  sendHotKeyEvent(id: 2, kind: kEventHotKeyPressed)
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
   check(manager.isPeeking, "peek hotkey press starts peeking")
-  sendHotKeyEvent(id: 2, kind: kEventHotKeyReleased)
+  sendHotKeyEvent(.peek, kind: kEventHotKeyReleased)
   check(!manager.isPeeking, "peek hotkey release ends peeking")
 
   // If key-up is ever lost after modifiers are released, the watchdog clears peek automatically.
-  sendHotKeyEvent(id: 2, kind: kEventHotKeyPressed)
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
   check(manager.isPeeking, "peek hotkey press starts peeking before lost key-up")
   check(wait(0.5) { !manager.isPeeking } != nil, "watchdog ends peek when modifiers are no longer held")
   check(wait(1.2) { panel.peekVisibility == 1 && covered() } != nil, "blur closes after watchdog ends peek")
@@ -256,23 +257,50 @@ setbuf(stdout, nil)
   manager.endPeek(source: .hotKey)
   check(wait(1.2) { panel.peekVisibility == 1 && !manager.isPeeking && covered() } != nil, "interrupted peek closes cleanly")
 
-  // Switching apps while peeking does not stick after release
+  // Switching apps while peeking without receiving Carbon key-up does not leave peek stuck
   let otherApp = Stand(screen.maxX - 500, 120, 360, 420, "other")
-  manager.beginPeek(source: .hotKey)
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
+  check(manager.isPeeking, "peek starts before app switch")
   otherApp.send("front")
-  spin(0.3)
-  manager.endPeek(source: .hotKey)
+  check(wait(0.6) { !manager.isPeeking } != nil, "app switch with dropped key-up clears peek without manual endPeek")
   otherApp.process.terminate()
   player.send("front")
-  check(wait(1.2) { !manager.isPeeking && panel.peekVisibility == 1 && covered() } != nil, "peek does not stick after switching apps")
+  check(
+    wait(1.2) { !manager.isPeeking && panel.peekVisibility == 1 && covered() } != nil, "blur is restored after returning from other app")
 
-  // Shortcut validation, conflict detection and persistence
+  // Shortcut validation, conflict preservation, reload, and persistence
   let invalid = HotKey(keyCode: 11, modifiers: [])
+  let bareF17 = HotKey(keyCode: 64, modifiers: [])
   check(manager.setHotKey(invalid, for: .toggleBlur)?.kind == .invalid, "rejects shortcut without primary modifier")
+  check(manager.setHotKey(bareF17, for: .peek)?.kind == .invalid, "rejects bare function key for hold-to-peek")
+  check(manager.setHotKey(bareF17, for: .toggleBlur) == nil, "allows bare function key for one-shot toggle")
+  manager.resetHotKeys()
+
+  // Trying to bind toggleBlur to peek's key must reject AND keep the existing valid bindings across reloads.
+  let defaultPeek = HotKeyBindings.standard.peek!
+  check(manager.setHotKey(defaultPeek, for: .toggleBlur)?.kind == .duplicate(.peek), "rejects assigning peek key to toggle")
+  check(manager.hotKeyBindings == .standard, "conflicting assignment preserves existing bindings in memory")
+  check(HotKeys.loadBindings(from: defaults) == .standard, "conflicting assignment does not overwrite saved bindings")
+
+  // Verify reload from the same UserDefaults keeps peek working as peek (not flipped into toggleBlur).
+  manager.unregisterHotKeys()
+  let reloaded = BlurManager(defaults: defaults)
+  check(reloaded.hotKeyIssues.isEmpty, "reloaded manager has no duplicate issues after rejected conflict")
+  check(reloaded.hotKeyBindings == .standard, "reloaded manager keeps original bindings")
+  reloaded.add(visibleArea())
+  sendHotKeyEvent(.peek, on: reloaded, kind: kEventHotKeyPressed)
+  check(reloaded.isPeeking && reloaded.isEnabled, "reloaded peek key still peeks instead of toggling blur off")
+  sendHotKeyEvent(.peek, on: reloaded, kind: kEventHotKeyReleased)
+  check(!reloaded.isPeeking && reloaded.isEnabled, "reloaded peek key still releases cleanly")
+  for b in reloaded.blurs { reloaded.remove(b) }
+  reloaded.unregisterHotKeys()
+  manager.resetHotKeys()
+
   let customToggle = HotKey(keyCode: 4, modifiers: [.option, .shift])  // ⌥⇧H
   let customPeek = HotKey(keyCode: 35, modifiers: [.option, .shift])  // ⌥⇧P
   check(manager.setHotKey(customToggle, for: .toggleBlur) == nil, "accepts custom toggle shortcut")
   check(manager.setHotKey(customToggle, for: .peek)?.kind == .duplicate(.toggleBlur), "detects duplicate shortcut")
+  check(manager.hotKey(for: .peek) == defaultPeek, "duplicate peek assignment preserves previous peek shortcut")
   check(manager.setHotKey(customPeek, for: .peek) == nil, "accepts custom peek shortcut")
   let loaded = HotKeys.loadBindings(from: defaults)
   check(loaded.toggleBlur == customToggle && loaded.peek == customPeek, "persists customized shortcuts")
@@ -281,11 +309,13 @@ setbuf(stdout, nil)
   let contested = HotKey(keyCode: 40, modifiers: [.option, .shift])  // ⌥⇧K
   _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil))
   check(manager.setHotKey(contested, for: .toggleBlur)?.kind == .appConflict, "detects conflict with another app")
+  check(manager.hotKey(for: .toggleBlur) == customToggle, "app conflict preserves previous working shortcut")
   rival.unregisterAll()
   if HotKeys.hasSystemConflict(HotKey(keyCode: 21, modifiers: [.command, .shift])) {
     check(
       manager.setHotKey(HotKey(keyCode: 21, modifiers: [.command, .shift]), for: .toggleBlur)?.kind == .systemConflict,
       "detects conflict with a macOS system shortcut")
+    check(manager.hotKey(for: .toggleBlur) == customToggle, "system conflict preserves previous working shortcut")
   }
   manager.resetHotKeys()
   check(manager.hotKeyIssues.isEmpty, "resetting shortcuts restores defaults cleanly")

@@ -16,6 +16,9 @@ final class HotKeys {
   private nonisolated(unsafe) var handlerRef: EventHandlerRef?
   private nonisolated(unsafe) var registeredRefs: [HotKeyAction: EventHotKeyRef] = [:]
   private var registeredKeys: [HotKeyAction: HotKey] = [:]
+  private var actionToID: [HotKeyAction: UInt32] = [:]
+  private var idToAction: [UInt32: HotKeyAction] = [:]
+  private var nextCarbonID: UInt32 = 1
   private var isPeekKeyHeld = false
   private nonisolated(unsafe) var releaseWatchdog: Timer?
   private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
@@ -63,17 +66,24 @@ final class HotKeys {
 
   // MARK: - Registration
 
+  func carbonID(for action: HotKeyAction) -> UInt32? {
+    actionToID[action]
+  }
+
+  func isRegistered(_ action: HotKeyAction) -> Bool {
+    registeredRefs[action] != nil
+  }
+
   /// Re-registers all shortcuts in `bindings`. Returns any registration conflicts or failures keyed by action.
-  /// Pass `priorityOrder` so an existing binding stays active if a newly edited action duplicates it.
   @discardableResult
-  func apply(_ bindings: HotKeyBindings, priorityOrder: [HotKeyAction] = HotKeyAction.allCases) -> [HotKeyAction: HotKeyIssue] {
+  func apply(_ bindings: HotKeyBindings) -> [HotKeyAction: HotKeyIssue] {
     unregisterAll()
     var issues: [HotKeyAction: HotKeyIssue] = [:]
     var claimed: [HotKey: HotKeyAction] = [:]
 
-    for action in priorityOrder {
+    for action in HotKeyAction.allCases {
       guard let hotKey = bindings[action] else { continue }
-      if !hotKey.isValid {
+      if !hotKey.isValid(for: action) {
         issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .invalid)
         continue
       }
@@ -85,22 +95,29 @@ final class HotKeys {
         issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .systemConflict)
         continue
       }
-
-      var ref: EventHotKeyRef?
-      let status = RegisterEventHotKey(
-        hotKey.keyCode, hotKey.modifiers.carbonFlags, EventHotKeyID(signature: Self.signature, id: action.carbonID),
-        GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &ref)
-      if status == noErr, let ref {
-        registeredRefs[action] = ref
-        registeredKeys[action] = hotKey
-        claimed[hotKey] = action
-      } else if status == OSStatus(eventHotKeyExistsErr) {
-        issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .appConflict)
+      if let issue = register(hotKey, for: action) {
+        issues[action] = issue
       } else {
-        issues[action] = HotKeyIssue(action: action, hotKey: hotKey, kind: .registrationFailed(status))
+        claimed[hotKey] = action
       }
     }
     return issues
+  }
+
+  /// Transactionally updates one action's registration. If validation or OS registration fails,
+  /// the existing registration for `action` (and every other action) stays intact.
+  @discardableResult
+  func set(_ hotKey: HotKey?, for action: HotKeyAction, in currentBindings: HotKeyBindings) -> HotKeyIssue? {
+    if let issue = currentBindings.validate(hotKey, for: action) { return issue }
+    guard let hotKey else {
+      unregister(action)
+      return nil
+    }
+    if registeredKeys[action] == hotKey { return nil }
+    if Self.hasSystemConflict(hotKey) {
+      return HotKeyIssue(action: action, hotKey: hotKey, kind: .systemConflict)
+    }
+    return register(hotKey, for: action)
   }
 
   func unregisterAll() {
@@ -108,6 +125,8 @@ final class HotKeys {
     for ref in registeredRefs.values { UnregisterEventHotKey(ref) }
     registeredRefs.removeAll()
     registeredKeys.removeAll()
+    actionToID.removeAll()
+    idToAction.removeAll()
   }
 
   /// Ends an in-progress hotkey peek if one is active (for example when all players quit).
@@ -117,6 +136,37 @@ final class HotKeys {
     guard isPeekKeyHeld else { return }
     isPeekKeyHeld = false
     onPeekChange(false)
+  }
+
+  private func register(_ hotKey: HotKey, for action: HotKeyAction) -> HotKeyIssue? {
+    let id = nextCarbonID
+    nextCarbonID &+= 1
+    var newRef: EventHotKeyRef?
+    let status = RegisterEventHotKey(
+      hotKey.keyCode, hotKey.modifiers.carbonFlags, EventHotKeyID(signature: Self.signature, id: id),
+      GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &newRef)
+    guard status == noErr, let newRef else {
+      let kind: HotKeyIssueKind = status == OSStatus(eventHotKeyExistsErr) ? .appConflict : .registrationFailed(status)
+      return HotKeyIssue(action: action, hotKey: hotKey, kind: kind)
+    }
+    // Only replace the previous binding after the new one succeeds so failures never drop a working key.
+    unregister(action)
+    registeredRefs[action] = newRef
+    registeredKeys[action] = hotKey
+    actionToID[action] = id
+    idToAction[id] = action
+    return nil
+  }
+
+  private func unregister(_ action: HotKeyAction) {
+    if action == .peek { cancelPeek() }
+    if let oldRef = registeredRefs.removeValue(forKey: action) {
+      UnregisterEventHotKey(oldRef)
+    }
+    if let oldID = actionToID.removeValue(forKey: action) {
+      idToAction.removeValue(forKey: oldID)
+    }
+    registeredKeys.removeValue(forKey: action)
   }
 
   // MARK: - Conflict Detection & Formatting
@@ -154,7 +204,12 @@ final class HotKeys {
     let shortcut = displayString(for: issue.hotKey)
     switch issue.kind {
     case .invalid:
-      return String(localized: "\(action) (\(shortcut)) needs Command, Option, or Control, or a function key.")
+      switch issue.action {
+      case .toggleBlur:
+        return String(localized: "\(action) (\(shortcut)) needs Command, Option, or Control, or a function key.")
+      case .peek:
+        return String(localized: "\(action) (\(shortcut)) needs Command, Option, or Control.")
+      }
     case .duplicate(let other):
       let otherName = actionName(for: other)
       return String(localized: "\(action) (\(shortcut)) is already assigned to \(otherName).")
@@ -202,7 +257,7 @@ final class HotKeys {
   }
 
   private func handle(id: UInt32, kind: UInt32) -> OSStatus {
-    guard let action = HotKeyAction(carbonID: id) else { return OSStatus(eventNotHandledErr) }
+    guard let action = idToAction[id] else { return OSStatus(eventNotHandledErr) }
     switch (action, Int(kind)) {
     case (.toggleBlur, kEventHotKeyPressed):
       onToggleBlur()
@@ -258,10 +313,12 @@ final class HotKeys {
       cancelPeek()
       return
     }
-    if let required = registeredKeys[.peek]?.modifiers.appKitFlags, !required.isEmpty {
-      if !NSEvent.modifierFlags.contains(required) {
-        cancelPeek()
-      }
+    // Peek always requires at least one primary modifier; if modifiers cannot be verified or are released, end peek.
+    guard let required = registeredKeys[.peek]?.modifiers.appKitFlags, !required.isEmpty,
+      NSEvent.modifierFlags.contains(required)
+    else {
+      cancelPeek()
+      return
     }
   }
 
@@ -322,23 +379,6 @@ final class HotKeys {
       OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, chars.count, &length, &chars)
     guard status == noErr, length > 0 else { return nil }
     return String(utf16CodeUnits: chars, count: length)
-  }
-}
-
-extension HotKeyAction {
-  fileprivate var carbonID: UInt32 {
-    switch self {
-    case .toggleBlur: 1
-    case .peek: 2
-    }
-  }
-
-  fileprivate init?(carbonID: UInt32) {
-    switch carbonID {
-    case 1: self = .toggleBlur
-    case 2: self = .peek
-    default: return nil
-    }
   }
 }
 
