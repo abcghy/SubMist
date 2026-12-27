@@ -72,3 +72,46 @@ private func locate(_ tracker: inout PlayerTracker, _ onScreen: [WindowSnapshot]
   t.remember(existing: [1, 2])
   #expect(locate(&t, [window(2, screen)], existing: [1, 2]) == nil)
 }
+
+private func safariInFullScreen() -> PlayerTracker {
+  PlayerTracker(player: window(9, screen), existing: [1, 2, 9], screens: [screen], safariOffScreen: [window(1), window(2)])
+}
+
+@Test func returnsToSafariOriginalAndReusesItsFullScreenWindow() {
+  var t = safariInFullScreen()
+  let full = window(9, screen)
+  let all: Set<Int> = [1, 2, 9]
+  #expect(locate(&t, [full], existing: all) == 9)
+  t.remember(existing: all)
+  let sliding = window(1, Rect(x: -400, y: 100, width: 960, height: 540))
+  #expect(locate(&t, [full, sliding, window(2)], existing: all) == 9)
+  #expect(locate(&t, [window(1), window(2)], existing: all) == 1)
+  #expect(t.player == 1)
+  t.remember(existing: all)
+  t.remember(existing: all)
+  #expect(locate(&t, [full], existing: all) == 9)
+  #expect(locate(&t, [window(2)], existing: all) == nil)
+  #expect(locate(&t, [window(1)], existing: all) == 1)
+}
+
+@Test func switchingSpacesDoesNotBindSafariToAnOldWindow() {
+  var t = safariInFullScreen()
+  let all: Set<Int> = [1, 2, 9]
+  #expect(locate(&t, [window(9, screen)], existing: all) == 9)
+  #expect(locate(&t, [window(1)], existing: all) == nil)
+  #expect(locate(&t, [window(9, screen), window(2), window(1)], existing: all) == 9)
+  #expect(locate(&t, [window(2), window(1)], existing: all) == nil)
+  #expect(t.player == 9)
+}
+
+@Test func losingSafariOriginalDuringExitDoesNotSelectAnotherWindow() {
+  var t = safariInFullScreen()
+  #expect(locate(&t, [window(9, screen), window(1)], existing: [1, 2, 9]) == 9)
+  #expect(locate(&t, [window(2), window(3)], existing: [2, 3]) == nil)
+  #expect(t.player == 9)
+}
+
+@Test func drawingInWindowedSafariStillFollowsANewFullScreenWindow() {
+  var t = PlayerTracker(player: window(1), existing: [1, 2], screens: [screen], safariOffScreen: [window(2)])
+  #expect(locate(&t, [window(9, screen)], existing: [1, 2, 9]) == 9)
+}
