@@ -7,7 +7,7 @@ import SwiftUI
 /// Never takes keyboard focus and lets clicks outside the visible pills pass through to the video.
 @MainActor
 final class ToolbarPanel {
-  enum Mode: Equatable {
+  enum Mode: Equatable, Hashable {
     case hover
     case adjust
   }
@@ -38,6 +38,8 @@ final class ToolbarPanel {
 
   private let model: ToolbarViewModel
   private let callbacks: Callbacks
+  private var toolbarHost: FirstMouseHostingView<ToolbarContentView>!
+  private var measuredWidthByMode: [Mode: Double] = [:]
   private var isHoldingOwnPeekButton = false
   private var hideWorkItem: DispatchWorkItem?
   private var popoverHideWorkItem: DispatchWorkItem?
@@ -148,13 +150,18 @@ final class ToolbarPanel {
       },
       onFirstGroupFrame: { [weak self] localRect in
         self?.model.firstGroupLocalRect = localRect
+      },
+      onContentSize: { [weak self] size in
+        self?.handleContentSize(size)
       }
     )
 
-    let toolbarHost = FirstMouseHostingView(rootView: ToolbarContentView(model: model))
+    toolbarHost = FirstMouseHostingView(rootView: ToolbarContentView(model: model))
+    toolbarHost.sizingOptions = []
     panel.contentView = toolbarHost
 
     let popoverHost = FirstMouseHostingView(rootView: StylePopoverView(model: model))
+    popoverHost.sizingOptions = []
     popoverPanel.contentView = popoverHost
 
     let tooltipHost = NSHostingView(rootView: TooltipContentView(model: model))
@@ -184,6 +191,9 @@ final class ToolbarPanel {
       setStylePopoverOpen(false)
       hideTooltip()
       model.mode = mode
+      // On macOS 14–15, `@Observable` updates are deferred until the next layout pass; reassigning `rootView`
+      // forces `NSHostingView` to rebuild its layout tree synchronously before `fittingSize` is queried.
+      toolbarHost.rootView = ToolbarContentView(model: model)
     }
 
     lastBar = bar
@@ -191,16 +201,8 @@ final class ToolbarPanel {
     lastPlayerBounds = playerBounds
     lastAnchorX = anchorX
 
-    let measured = measuredToolbarSize()
-    let computed = ToolbarLayout.compute(
-      bar: bar, toolbarSize: measured, screen: screen, playerBounds: playerBounds, anchorX: anchorX)
-    placement = computed
-    model.side = computed.side
-
-    let windowFrame = computed.frame.appKit.insetBy(dx: -Self.horizontalBleed, dy: -Self.verticalBleed)
-    if panel.frame != windowFrame {
-      panel.setFrame(windowFrame, display: true)
-    }
+    let measured = measuredToolbarSize(for: mode)
+    applyLayout(bar: bar, size: measured, screen: screen, playerBounds: playerBounds, anchorX: anchorX)
     // Never explicitly set `ignoresMouseEvents = false`: doing so disables WindowServer's alpha hit-testing
     // on transparent pixels, which would intercept video clicks and block the top adjust handle.
     if !panel.isVisible {
@@ -288,14 +290,42 @@ final class ToolbarPanel {
     setStylePopoverOpen(open)
   }
 
-  private func measuredToolbarSize() -> Size {
-    guard let host = panel.contentView else {
-      return Size(width: model.mode == .hover ? 260 : 168, height: ToolbarLayout.toolbarHeight)
+  private func measuredToolbarSize(for mode: Mode) -> Size {
+    if let cached = measuredWidthByMode[mode] {
+      return Size(width: cached, height: ToolbarLayout.toolbarHeight)
     }
-    host.layoutSubtreeIfNeeded()
-    let fit = host.fittingSize
+    toolbarHost.layoutSubtreeIfNeeded()
+    let fit = toolbarHost.fittingSize
     let width = max(120, fit.width - Self.horizontalBleed * 2)
     return Size(width: width.rounded(.up), height: ToolbarLayout.toolbarHeight)
+  }
+
+  private func applyLayout(bar: Rect, size: Size, screen: Rect, playerBounds: Rect?, anchorX: Double?) {
+    let computed = ToolbarLayout.compute(
+      bar: bar, toolbarSize: size, screen: screen, playerBounds: playerBounds, anchorX: anchorX)
+    placement = computed
+    model.side = computed.side
+
+    let windowFrame = computed.frame.appKit.insetBy(dx: -Self.horizontalBleed, dy: -Self.verticalBleed)
+    if panel.frame != windowFrame {
+      panel.setFrame(windowFrame, display: true)
+    }
+  }
+
+  private func handleContentSize(_ size: CGSize) {
+    let width = Double(size.width).rounded(.up)
+    guard width >= 100 else { return }
+    measuredWidthByMode[model.mode] = width
+    guard model.isPresented, let bar = lastBar, let screen = lastScreen else { return }
+    let needsUpdate = placement.map { abs($0.frame.width - width) >= 1 } ?? true
+    let panelDrift = abs(Double(panel.frame.width) - (width + Self.horizontalBleed * 2)) >= 1
+    guard needsUpdate || panelDrift else { return }
+    applyLayout(
+      bar: bar, size: Size(width: width, height: ToolbarLayout.toolbarHeight), screen: screen, playerBounds: lastPlayerBounds,
+      anchorX: lastAnchorX)
+    if model.isStylePopoverOpen {
+      repositionPopover()
+    }
   }
 
   private func repositionPopover() {
@@ -405,6 +435,7 @@ private struct ToolbarActions {
   var onStyleButtonFrame: (CGRect) -> Void = { _ in }
   var onPeekButtonFrame: (CGRect) -> Void = { _ in }
   var onFirstGroupFrame: (CGRect) -> Void = { _ in }
+  var onContentSize: (CGSize) -> Void = { _ in }
 }
 
 @MainActor
@@ -490,6 +521,7 @@ private struct ToolbarContentView: View {
       }
     }
     .coordinateSpace(name: "toolbar")
+    .background(ToolbarLocalFrameReader { model.actions.onContentSize($0.size) })
   }
 
   @ViewBuilder

@@ -295,6 +295,10 @@ setbuf(stdout, nil)
     let hitBelowBarTop = hitWindow(corePoint: Point(x: tb.midX, y: hoverArea.y + 4))
     let hitGroupGap = hitWindow(corePoint: Point(x: group1.maxX + 4, y: tb.midY))
     check(
+      abs(Double(blur.toolbarPanel.panel.frame.width) - (tb.width + 28)) < 2,
+      "toolbar panel frame width matches computed layout after mode switch",
+      "panel:\(blur.toolbarPanel.panel.frame.width) layout:\(tb.width)")
+    check(
       hitPeekBtn == blur.toolbarPanel.panel.windowNumber,
       "clicking a toolbar button lands on the toolbar panel",
       "got \(hitPeekBtn) vs toolbar \(blur.toolbarPanel.panel.windowNumber)")
