@@ -44,27 +44,41 @@ final class AppBlur: Identifiable {
   @ObservationIgnored private var tracker: PlayerTracker
   @ObservationIgnored private var playerFrame: Rect
   @ObservationIgnored private var lastRemembered = Date.distantPast
-  @ObservationIgnored private var currentVisibleArea: Rect
+  @ObservationIgnored private(set) var currentVisibleArea: Rect
   @ObservationIgnored private var liveDragArea: Rect?
   @ObservationIgnored private var isDraggingAdjust = false
   @ObservationIgnored private var isToolbarBlocked = false
+  @ObservationIgnored private var adjustNotice: String?
+  @ObservationIgnored private var pendingAdjustNotice: String?
+  var isScanning = false {
+    didSet {
+      guard isScanning != oldValue else { return }
+      handleScanningChanged()
+    }
+  }
   var style: BlurStyle { didSet { onStateChange?() } }
   var strength: BlurStrength { didSet { onStateChange?() } }
   @ObservationIgnored private var lastPeeking = false
   @ObservationIgnored private var lastWindows: [WindowSnapshot] = []
   @ObservationIgnored private(set) var lastPlayerID: Int
 
+  var visibleArea: Rect { currentVisibleArea }
+  var currentPlayerFrame: Rect { playerFrame }
+
   @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
   @ObservationIgnored private var hoverTimer: Timer?
   @ObservationIgnored private var bounceX = SpringValue(value: 0)
   @ObservationIgnored private var bounceY = SpringValue(value: 0)
-  @ObservationIgnored private var bounceTargetSize: Size?
+  @ObservationIgnored private var bounceW = SpringValue(value: 0)
+  @ObservationIgnored private var bounceH = SpringValue(value: 0)
   @ObservationIgnored private var bounceDisplayLink: CADisplayLink?
   @ObservationIgnored private var bounceLastTimestamp: CFTimeInterval?
 
   @ObservationIgnored var onStateChange: (() -> Void)?
   @ObservationIgnored var onPeekChange: ((Bool) -> Void)?
   @ObservationIgnored var onRedrawRequested: (() -> Void)?
+  @ObservationIgnored var onDetectSubtitlesRequested: (() -> Void)?
+  @ObservationIgnored var onVisualFrameChange: ((Rect, Rect) -> Void)?
 
   nonisolated var id: Int { owner }
 
@@ -93,6 +107,7 @@ final class AppBlur: Identifiable {
       callbacks: ToolbarPanel.Callbacks(
         onPeekChange: { [weak self] peeking in self?.onPeekChange?(peeking) },
         onAdjust: { [weak self] in self?.isAdjusting = true },
+        onDetectSubtitles: { [weak self] in self?.onDetectSubtitlesRequested?() },
         onClose: { [weak self] in self?.isShown = false },
         onRedraw: { [weak self] in
           guard let self else { return }
@@ -149,6 +164,7 @@ final class AppBlur: Identifiable {
     stack(over: player, area: visible, windows: windows)
     panel.setPeeking(peeking)
     panel.setAdjusting(isAdjusting)
+    panel.setScanning(isScanning)
 
     isToolbarBlocked = OverlayStacking.isToolbarBlocked(
       windows: windows, player: player.id, ownWindowIDs: ownWindowIDs, area: visible, toolbar: toolbarPanel.visibleToolbarFrame)
@@ -156,8 +172,15 @@ final class AppBlur: Identifiable {
     if isAdjusting {
       showAdjustPanel(visible, becomeKey: false)
       if !isDraggingAdjust {
-        toolbarPanel.show(mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+        toolbarPanel.show(
+          mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil, adjustNotice: adjustNotice)
       }
+    } else if isScanning {
+      adjustPanel?.orderOut(nil)
+      hoverMachine.dismiss()
+      cancelHoverTimer()
+      panel.setHintOpacity(0)
+      toolbarPanel.hide()
     } else {
       adjustPanel?.orderOut(nil)
       if isToolbarBlocked {
@@ -186,7 +209,7 @@ final class AppBlur: Identifiable {
   }
 
   func handlePointerMoved(_ point: Point, now: Double = ProcessInfo.processInfo.systemUptime) {
-    guard isShown, panel.isVisible, !isAdjusting else { return }
+    guard isShown, panel.isVisible, !isAdjusting, !isScanning else { return }
     hoverMachine.pointerMoved(
       to: point, at: now, bar: currentVisibleArea, toolbar: toolbarPanel.visibleToolbarFrame,
       popover: toolbarPanel.visiblePopoverFrame, isBlocked: isToolbarBlocked, isPeeking: lastPeeking)
@@ -220,7 +243,7 @@ final class AppBlur: Identifiable {
 
   /// Advances the hover state machine to `now` (used by the timer and automated checks).
   func advanceHover(to now: Double) {
-    guard isShown, panel.isVisible, !isAdjusting else {
+    guard isShown, panel.isVisible, !isAdjusting, !isScanning else {
       cancelHoverTimer()
       return
     }
@@ -233,13 +256,65 @@ final class AppBlur: Identifiable {
     stopBounceAnimation()
     liveDragArea = nil
     isDraggingAdjust = false
+    adjustNotice = nil
+    pendingAdjustNotice = nil
     cancelHoverTimer()
     hoverMachine.dismiss()
     panel.setHintOpacity(0)
     panel.setAdjusting(false)
+    panel.setScanning(false)
     if panel.isVisible { panel.orderOut(nil) }
     adjustPanel?.orderOut(nil)
     toolbarPanel.hide(immediate: true)
+  }
+
+  func enterAdjustMode(notice: String? = nil) {
+    adjustNotice = notice
+    if isAdjusting {
+      handleAdjustingChanged()
+    } else {
+      isAdjusting = true
+    }
+  }
+
+  /// Glides the blur bar smoothly to `targetRelative` using the design spec spring (`0.50 s`, bounce `0.14`).
+  /// Optionally enters adjust mode with `enterAdjustWithNotice` once aligned (used for static OCR candidates).
+  func animateToArea(
+    _ targetRelative: RelativeArea,
+    duration: Double = 0.50,
+    bounce: Double = 0.14,
+    enterAdjustWithNotice: String? = nil
+  ) {
+    stopBounceAnimation()
+    let from = currentVisibleArea
+    area = targetRelative
+    let to = targetRelative.resolved(in: playerFrame)
+
+    let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let alreadyThere =
+      abs(from.x - to.x) < 0.5 && abs(from.y - to.y) < 0.5
+      && abs(from.width - to.width) < 0.5 && abs(from.height - to.height) < 0.5
+    if reducedMotion || !panel.isVisible || alreadyThere {
+      liveDragArea = nil
+      currentVisibleArea = to
+      panel.cover(to, style: style, strength: strength)
+      onVisualFrameChange?(to, playerFrame)
+      onStateChange?()
+      if let notice = enterAdjustWithNotice {
+        enterAdjustMode(notice: notice)
+      }
+      return
+    }
+
+    // Hold the visual frame at `from` before persisting so `onStateChange`'s synchronous refresh never flashes `to` for one frame.
+    liveDragArea = from
+    pendingAdjustNotice = enterAdjustWithNotice
+    startSpringFrameAnimation(from: from, to: to, duration: duration, bounce: bounce)
+    onStateChange?()
+  }
+
+  func toolbarScreen() -> Rect {
+    screenForToolbar()
   }
 
   func resetToDefaultPosition() {
@@ -274,6 +349,7 @@ final class AppBlur: Identifiable {
     stopBounceAnimation()
     liveDragArea = nil
     isDraggingAdjust = false
+    if !isAdjusting { adjustNotice = nil }
     cancelHoverTimer()
     hoverMachine.dismiss()
     panel.setHintOpacity(0)
@@ -283,15 +359,27 @@ final class AppBlur: Identifiable {
       let visible = area.resolved(in: playerFrame)
       currentVisibleArea = visible
       showAdjustPanel(visible, becomeKey: true)
-      toolbarPanel.show(mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+      toolbarPanel.show(
+        mode: .adjust, bar: visible, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil, adjustNotice: adjustNotice)
     } else {
       adjustPanel?.orderOut(nil)
       toolbarPanel.hide()
     }
   }
 
+  private func handleScanningChanged() {
+    panel.setScanning(isScanning)
+    if isScanning {
+      if isAdjusting { isAdjusting = false }
+      cancelHoverTimer()
+      hoverMachine.dismiss()
+      panel.setHintOpacity(0)
+      toolbarPanel.hide()
+    }
+  }
+
   private func applyHoverPhase() {
-    guard !isAdjusting else { return }
+    guard !isAdjusting, !isScanning else { return }
     switch hoverMachine.phase {
     case .idle:
       panel.setHintOpacity(0)
@@ -301,7 +389,7 @@ final class AppBlur: Identifiable {
       toolbarPanel.hide()
     case .visible(let anchorX):
       let screen = screenForToolbar()
-      let estimatedSize = Size(width: 240, height: ToolbarLayout.toolbarHeight)
+      let estimatedSize = Size(width: 280, height: ToolbarLayout.toolbarHeight)
       let proposed = ToolbarLayout.compute(
         bar: currentVisibleArea, toolbarSize: estimatedSize, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
       let blocked = OverlayStacking.isToolbarBlocked(
@@ -407,10 +495,12 @@ final class AppBlur: Identifiable {
             guard let self else { return }
             isDraggingAdjust = active
             if active {
+              adjustNotice = nil
               toolbarPanel.hide()
             } else if isAdjusting {
               toolbarPanel.show(
-                mode: .adjust, bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
+                mode: .adjust, bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil,
+                adjustNotice: adjustNotice)
             }
           },
           onNudge: { [weak self] dx, dy in self?.nudge(dx: dx, dy: dy) },
@@ -424,12 +514,20 @@ final class AppBlur: Identifiable {
   private func startBounceBack(from: Rect, to: Rect) {
     stopBounceAnimation()
     area = RelativeArea(to, in: playerFrame)
+    liveDragArea = from
+    startSpringFrameAnimation(from: from, to: to, duration: 0.40, bounce: 0.18)
     onStateChange?()
+  }
+
+  private func startSpringFrameAnimation(from: Rect, to: Rect, duration: Double, bounce: Double) {
     bounceX.snap(to: from.x)
     bounceY.snap(to: from.y)
-    bounceX.setTarget(to.x, duration: 0.40, bounce: 0.18, reducedMotion: false)
-    bounceY.setTarget(to.y, duration: 0.40, bounce: 0.18, reducedMotion: false)
-    bounceTargetSize = Size(width: to.width, height: to.height)
+    bounceW.snap(to: from.width)
+    bounceH.snap(to: from.height)
+    bounceX.setTarget(to.x, duration: duration, bounce: bounce, reducedMotion: false)
+    bounceY.setTarget(to.y, duration: duration, bounce: bounce, reducedMotion: false)
+    bounceW.setTarget(to.width, duration: duration, bounce: bounce, reducedMotion: false)
+    bounceH.setTarget(to.height, duration: duration, bounce: bounce, reducedMotion: false)
     bounceLastTimestamp = nil
     guard let contentView = panel.contentView else {
       liveDragArea = nil
@@ -446,24 +544,33 @@ final class AppBlur: Identifiable {
     let dt = max(1.0 / 240, min(rawDT, 0.1))
     bounceX.step(dt: dt)
     bounceY.step(dt: dt)
-    guard let size = bounceTargetSize else {
-      stopBounceAnimation()
-      return
-    }
-    let frame = Rect(x: bounceX.value, y: bounceY.value, width: size.width, height: size.height)
+    bounceW.step(dt: dt)
+    bounceH.step(dt: dt)
+    let frame = Rect(
+      x: bounceX.value, y: bounceY.value,
+      width: max(1, bounceW.value), height: max(1, bounceH.value))
     liveDragArea = frame
     currentVisibleArea = frame
     panel.cover(frame, style: style, strength: strength)
+    onVisualFrameChange?(frame, playerFrame)
     if isAdjusting {
       adjustPanel?.cover(frame, playerFrame: playerFrame)
       if !isDraggingAdjust {
         toolbarPanel.reposition(bar: frame, screen: screenForToolbar(), playerBounds: playerFrame)
       }
     }
-    if bounceX.isSettled && bounceY.isSettled {
+    if bounceX.isSettled && bounceY.isSettled && bounceW.isSettled && bounceH.isSettled {
+      let notice = pendingAdjustNotice
       stopBounceAnimation()
       liveDragArea = nil
+      let final = area.resolved(in: playerFrame)
+      currentVisibleArea = final
+      panel.cover(final, style: style, strength: strength)
+      onVisualFrameChange?(final, playerFrame)
       onStateChange?()
+      if let notice {
+        enterAdjustMode(notice: notice)
+      }
     }
   }
 
@@ -471,7 +578,7 @@ final class AppBlur: Identifiable {
     bounceDisplayLink?.invalidate()
     bounceDisplayLink = nil
     bounceLastTimestamp = nil
-    bounceTargetSize = nil
+    pendingAdjustNotice = nil
   }
 
   private func screenForToolbar() -> Rect {

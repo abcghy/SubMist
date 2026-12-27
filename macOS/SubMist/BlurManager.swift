@@ -27,11 +27,15 @@ final class BlurManager {
   }
   var isEnabled = true {
     didSet {
-      if !isEnabled { endAllPeeks() }
+      if !isEnabled {
+        endAllPeeks()
+        cancelSubtitleDetection()
+      }
       refresh()
     }
   }
   private(set) var isPeeking = false
+  private(set) var isDetectingSubtitles = false
   private(set) var hotKeyBindings: HotKeyBindings
   private(set) var hotKeyIssues: [HotKeyAction: HotKeyIssue] = [:]
 
@@ -58,6 +62,15 @@ final class BlurManager {
 
   @ObservationIgnored let picker = AreaPicker()
   @ObservationIgnored let screenCapture: ScreenCapturePermission
+  @ObservationIgnored private let subtitleOCR: SubtitleOCR
+  @ObservationIgnored private(set) var statusPanel: DetectionStatusPanel!
+  @ObservationIgnored private var detectionTask: Task<Void, Never>?
+  @ObservationIgnored private weak var scanningBlur: AppBlur?
+  @ObservationIgnored private weak var statusAnchorBlur: AppBlur?
+  @ObservationIgnored private var statusAnchorWindowID: Int?
+  @ObservationIgnored private var statusAnchorPlayerFrame: Rect?
+  @ObservationIgnored private var lastDetectionWindowID: Int?
+  @ObservationIgnored private var lastDetectionOwner: Int?
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)?
   @ObservationIgnored private var hotKeys: HotKeys?
@@ -70,16 +83,26 @@ final class BlurManager {
   init(
     screenCapture: ScreenCapturePermission, defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil,
     browser: BrowserAccess = BrowserAccess(),
+    subtitleOCR: SubtitleOCR = SubtitleOCR(),
     onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil
   ) {
     self.screenCapture = screenCapture
     self.defaults = defaults
     self.browser = browser
+    self.subtitleOCR = subtitleOCR
     rememberWebsites = defaults.bool(forKey: "rememberWebsites")
     self.onHotKeyIssues = onHotKeyIssues
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
     hotKeyBindings = HotKeys.loadBindings(from: defaults)
+    statusPanel = DetectionStatusPanel(
+      preferences: screenCapture.preferences,
+      onRetry: { [weak self] in self?.retrySubtitleDetection() },
+      onDrawManually: { [weak self] in
+        self?.statusPanel.hide(immediate: true)
+        self?.drawArea()
+      }
+    )
     if let profileFile {
       do {
         profiles = try profileFile.load()
@@ -145,6 +168,7 @@ final class BlurManager {
   }
 
   func drawArea() {
+    cancelSubtitleDetection()
     for blur in blurs where blur.isAdjusting { blur.isAdjusting = false }
     picker.begin { [weak self] area in
       guard let self, let area else { return }
@@ -156,6 +180,221 @@ final class BlurManager {
   /// SubMist may capture the screen. Until then it explains why, and offers drawing by hand instead.
   func ensureScreenCapturePermissionForOCR(onGranted: @escaping () -> Void, onFallbackToManualDraw: (() -> Void)? = nil) {
     screenCapture.ensure(onGranted: onGranted, onFallbackToManualDraw: onFallbackToManualDraw ?? { [weak self] in self?.drawArea() })
+  }
+
+  /// Checks screen recording permission, then samples multiple frames of the active player window to locate subtitles.
+  /// If `blur` is provided (for example from the hover toolbar), rescans that blur's player while keeping subtitles covered.
+  func detectSubtitles(for blur: AppBlur? = nil) {
+    let preferredWindowID = blur?.lastPlayerID
+    let preferredOwner = blur?.owner
+    ensureScreenCapturePermissionForOCR(
+      onGranted: { [weak self] in
+        self?.startSubtitleDetection(preferredBlur: blur, preferredWindowID: preferredWindowID, preferredOwner: preferredOwner)
+      },
+      onFallbackToManualDraw: { [weak self] in self?.drawArea() }
+    )
+  }
+
+  func cancelSubtitleDetection(hideStatus: Bool = true) {
+    detectionTask?.cancel()
+    detectionTask = nil
+    isDetectingSubtitles = false
+    scanningBlur?.isScanning = false
+    scanningBlur = nil
+    if hideStatus {
+      statusPanel.hide(immediate: true)
+      statusAnchorBlur = nil
+      statusAnchorWindowID = nil
+      statusAnchorPlayerFrame = nil
+    }
+  }
+
+  private func retrySubtitleDetection() {
+    let preferredBlur = blurs.first { $0.owner == lastDetectionOwner && $0.lastPlayerID == lastDetectionWindowID }
+    let windowID = preferredBlur?.lastPlayerID ?? lastDetectionWindowID
+    let owner = preferredBlur?.owner ?? lastDetectionOwner
+    ensureScreenCapturePermissionForOCR(
+      onGranted: { [weak self] in
+        self?.startSubtitleDetection(preferredBlur: preferredBlur, preferredWindowID: windowID, preferredOwner: owner)
+      },
+      onFallbackToManualDraw: { [weak self] in self?.drawArea() }
+    )
+  }
+
+  private func startSubtitleDetection(preferredBlur: AppBlur?, preferredWindowID: Int?, preferredOwner: Int?) {
+    cancelSubtitleDetection(hideStatus: false)
+    for blur in blurs where blur.isAdjusting { blur.isAdjusting = false }
+
+    let ownPID = Int(getpid())
+    let windows = WindowList.onScreen()
+    guard
+      let target = PlayerTracker.detectionTarget(
+        preferredWindowID: preferredWindowID, preferredOwner: preferredOwner, ownOwner: ownPID, in: windows)
+    else {
+      lastDetectionWindowID = nil
+      lastDetectionOwner = nil
+      statusAnchorBlur = nil
+      statusAnchorWindowID = nil
+      statusAnchorPlayerFrame = nil
+      let screen = fallbackScreenRect()
+      let anchorBar = RelativeArea.defaultArea(in: screen)
+      statusPanel.show(
+        state: .notFound, bar: anchorBar, screen: screen, playerBounds: screen,
+        autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
+      refresh()
+      return
+    }
+
+    lastDetectionWindowID = target.id
+    lastDetectionOwner = target.owner
+
+    // Only reuse an existing blur if it is already tracking this exact target window.
+    // When an app has another window in front (e.g. a second browser window), scan the new window and replace the blur on success.
+    let existingBlur: AppBlur? =
+      if let preferredBlur, blurs.contains(where: { $0 === preferredBlur }), preferredBlur.lastPlayerID == target.id {
+        preferredBlur
+      } else {
+        blurs.first { $0.owner == target.owner && $0.lastPlayerID == target.id }
+      }
+
+    let anchorBar: Rect
+    let anchorScreen: Rect
+    if let existingBlur {
+      isEnabled = true
+      existingBlur.isShown = true
+      existingBlur.isAdjusting = false
+      existingBlur.isScanning = true
+      scanningBlur = existingBlur
+      statusAnchorBlur = existingBlur
+      statusAnchorWindowID = existingBlur.lastPlayerID
+      statusAnchorPlayerFrame = target.frame
+      refresh()
+      anchorBar = existingBlur.visibleArea
+      anchorScreen = existingBlur.toolbarScreen()
+    } else {
+      statusAnchorBlur = nil
+      statusAnchorWindowID = target.id
+      statusAnchorPlayerFrame = target.frame
+      anchorBar = RelativeArea.defaultArea(in: target.frame)
+      anchorScreen = screenRectForStatus(bar: anchorBar, playerFrame: target.frame)
+    }
+
+    statusPanel.show(state: .scanning, bar: anchorBar, screen: anchorScreen, playerBounds: target.frame)
+    refresh()
+    isDetectingSubtitles = true
+
+    let ocr = subtitleOCR
+    let targetOwner = target.owner
+    let initialWindowID = target.id
+    detectionTask = Task { @MainActor [weak self] in
+      let result = await ocr.detect { [weak self] in
+        guard let self else { return nil }
+        let liveWindows = WindowList.onScreen()
+        let activeID = self.scanningBlur?.lastPlayerID ?? initialWindowID
+        return liveWindows.first(where: { $0.id == activeID })
+          ?? PlayerTracker.frontPlayer(owner: targetOwner, in: liveWindows)
+      }
+      guard let self, !Task.isCancelled else { return }
+      self.isDetectingSubtitles = false
+      self.scanningBlur?.isScanning = false
+      self.scanningBlur = nil
+      self.detectionTask = nil
+      self.finishSubtitleDetection(result: result, initialTarget: target, existingBlur: existingBlur)
+    }
+  }
+
+  private func finishSubtitleDetection(result: SubtitleDetectionResult?, initialTarget: WindowSnapshot, existingBlur: AppBlur?) {
+    let liveWindows = WindowList.onScreen()
+    let trackedID = existingBlur?.lastPlayerID ?? initialTarget.id
+    let livePlayer =
+      liveWindows.first(where: { $0.id == trackedID })
+      ?? PlayerTracker.frontPlayer(owner: initialTarget.owner, in: liveWindows)
+      ?? initialTarget
+
+    guard let result else {
+      let anchorBar: Rect
+      let anchorScreen: Rect
+      if let existingBlur, blurs.contains(where: { $0 === existingBlur }), existingBlur.lastPlayerID == livePlayer.id,
+        existingBlur.panel.isVisible
+      {
+        statusAnchorBlur = existingBlur
+        statusAnchorWindowID = existingBlur.lastPlayerID
+        statusAnchorPlayerFrame = existingBlur.currentPlayerFrame
+        anchorBar = existingBlur.visibleArea
+        anchorScreen = existingBlur.toolbarScreen()
+      } else {
+        statusAnchorBlur = nil
+        statusAnchorWindowID = livePlayer.id
+        statusAnchorPlayerFrame = livePlayer.frame
+        anchorBar = RelativeArea.defaultArea(in: livePlayer.frame)
+        anchorScreen = screenRectForStatus(bar: anchorBar, playerFrame: livePlayer.frame)
+      }
+      statusPanel.show(
+        state: .notFound, bar: anchorBar, screen: anchorScreen, playerBounds: livePlayer.frame,
+        autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
+      refresh()
+      return
+    }
+
+    let confirmNotice =
+      result.needsConfirmation
+      ? screenCapture.preferences.localized("Text did not change — confirm position")
+      : nil
+
+    if let blur = existingBlur, blurs.contains(where: { $0 === blur }), blur.lastPlayerID == livePlayer.id {
+      statusAnchorBlur = blur
+      statusAnchorWindowID = blur.lastPlayerID
+      statusAnchorPlayerFrame = blur.currentPlayerFrame
+      if let confirmNotice {
+        statusPanel.hide(immediate: true)
+        blur.animateToArea(result.area, enterAdjustWithNotice: confirmNotice)
+        AccessibilityNotification.Announcement(confirmNotice).post()
+      } else {
+        blur.animateToArea(result.area)
+        statusPanel.show(
+          state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
+          autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+      }
+    } else {
+      let blur = createBlur(for: livePlayer, relativeArea: result.area, in: liveWindows)
+      statusAnchorBlur = blur
+      statusAnchorWindowID = blur.lastPlayerID
+      statusAnchorPlayerFrame = blur.currentPlayerFrame
+      blur.panel.animateFromSelection()
+      if let confirmNotice {
+        statusPanel.hide(immediate: true)
+        blur.enterAdjustMode(notice: confirmNotice)
+        AccessibilityNotification.Announcement(confirmNotice).post()
+      } else {
+        statusPanel.show(
+          state: .found, bar: blur.visibleArea, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame,
+          autoDismissAfter: DetectionStatusPanel.foundDismissDelay)
+      }
+    }
+  }
+
+  private func fallbackScreenRect() -> Rect {
+    let matched =
+      NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+      ?? NSScreen.main
+      ?? NSScreen.screens.first
+    guard let matched else { return Rect(x: 0, y: 0, width: 1920, height: 1080) }
+    return Rect(appKit: matched.visibleFrame)
+  }
+
+  private func screenRectForStatus(bar: Rect, playerFrame: Rect) -> Rect {
+    let screens = NSScreen.screens
+    let center = Point(x: bar.midX, y: bar.midY)
+    let matched =
+      screens.first { Rect(appKit: $0.frame).contains(center) }
+      ?? screens.first { Rect(appKit: $0.frame).overlaps(bar) }
+      ?? NSScreen.main
+      ?? screens.first
+    guard let matched else { return Rect(x: 0, y: 0, width: 1920, height: 1080) }
+    let full = Rect(appKit: matched.frame)
+    let visible = Rect(appKit: matched.visibleFrame)
+    let coversMenuBar = playerFrame.y <= full.y + 2 && playerFrame.height >= full.height - 2
+    return coversMenuBar ? full : visible
   }
 
   func toggleEnabled() {
@@ -301,7 +540,14 @@ final class BlurManager {
   }
 
   private func detach(_ blur: AppBlur) {
+    if scanningBlur === blur {
+      cancelSubtitleDetection(hideStatus: true)
+    } else if statusAnchorBlur === blur {
+      statusPanel.hide(immediate: true)
+      statusAnchorBlur = nil
+    }
     blur.onStateChange = nil
+    blur.onVisualFrameChange = nil
     blur.hide()
     blurs.removeAll { $0 === blur }
     if blurs.isEmpty { endAllPeeks() }
@@ -314,6 +560,12 @@ final class BlurManager {
       NSSound.beep()
       return
     }
+    let relative = RelativeArea(area.clamped(within: player.frame), in: player.frame)
+    let blur = createBlur(for: player, relativeArea: relative, in: windows)
+    if animatedFromSelection { blur.panel.animateFromSelection() }
+  }
+
+  private func createBlur(for player: WindowSnapshot, relativeArea: RelativeArea, in windows: [WindowSnapshot]) -> AppBlur {
     let id = NSRunningApplication(processIdentifier: pid_t(player.owner))?.bundleIdentifier
     let pid = pid_t(player.owner)
     var domain: WebsiteDomain?
@@ -324,13 +576,13 @@ final class BlurManager {
     }
     let saved = id.flatMap { profiles.match($0, domain: domain) }
     for old in blurs where old.owner == player.owner || (id != nil && old.bundleIdentifier == id) { detach(old) }
-    let relative = RelativeArea(area.clamped(within: player.frame), in: player.frame)
-    let blur = AppBlur(area: relative, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength, domain: domain)
+    let blur = AppBlur(
+      area: relativeArea, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength, domain: domain)
     attach(blur)
     save(blur)
     isEnabled = true
     if domain != nil { restoreFrontApp() }
-    if animatedFromSelection { blur.panel.animateFromSelection() }
+    return blur
   }
 
   private func attach(_ blur: AppBlur) {
@@ -344,6 +596,14 @@ final class BlurManager {
       if peeking { beginPeek(source: .toolbar) } else { endPeek(source: .toolbar) }
     }
     blur.onRedrawRequested = { [weak self] in self?.drawArea() }
+    blur.onDetectSubtitlesRequested = { [weak self, weak blur] in
+      guard let self, let blur else { return }
+      self.detectSubtitles(for: blur)
+    }
+    blur.onVisualFrameChange = { [weak self, weak blur] visible, playerFrame in
+      guard let self, let blur, self.statusPanel.isVisible, self.statusAnchorBlur === blur else { return }
+      self.statusPanel.reposition(bar: visible, screen: blur.toolbarScreen(), playerBounds: playerFrame)
+    }
     blurs.append(blur)
   }
 
@@ -468,7 +728,8 @@ final class BlurManager {
         guard let self else { return }
         if peeking { beginPeek(source: .hotKey) } else { endPeek(source: .hotKey) }
       },
-      onDrawArea: { [weak self] in self?.drawArea() })
+      onDrawArea: { [weak self] in self?.drawArea() },
+      onDetectSubtitles: { [weak self] in self?.detectSubtitles() })
     hotKeys = controller
     hotKeyIssues = controller.apply(hotKeyBindings)
     notifyHotKeyIssues(orderedHotKeyIssues())
@@ -498,12 +759,39 @@ final class BlurManager {
     timer?.invalidate()
     timer = nil
     for blur in blurs where !blur.isRunning { detach(blur) }
-    guard !blurs.isEmpty || pendingRestore != nil else { return }
+    guard !blurs.isEmpty || pendingRestore != nil || statusPanel.isVisible else { return }
     let windows = WindowList.onScreen()
     restoreIfReady(windows)
     var moved = false
     for blur in blurs where blur.update(windows: windows, enabled: isEnabled, peeking: isPeeking) {
       moved = true
+    }
+    if statusPanel.isVisible {
+      if let anchor = statusAnchorBlur {
+        let ownIDs = anchor.ownWindowIDs.union(statusPanel.ownWindowIDs)
+        let blocked = OverlayStacking.isToolbarBlocked(
+          windows: windows, player: anchor.lastPlayerID, ownWindowIDs: ownIDs, area: anchor.visibleArea,
+          toolbar: statusPanel.visibleFrame)
+        if !anchor.panel.isVisible || blocked {
+          statusPanel.hide(immediate: true)
+        } else {
+          statusPanel.reposition(bar: anchor.visibleArea, screen: anchor.toolbarScreen(), playerBounds: anchor.currentPlayerFrame)
+        }
+      } else if let winID = statusAnchorWindowID {
+        if let win = windows.first(where: { $0.id == winID }) {
+          let bar = RelativeArea.defaultArea(in: win.frame)
+          let blocked = OverlayStacking.isToolbarBlocked(
+            windows: windows, player: win.id, ownWindowIDs: statusPanel.ownWindowIDs, area: bar, toolbar: statusPanel.visibleFrame)
+          if blocked {
+            statusPanel.hide(immediate: true)
+          } else if win.frame != statusAnchorPlayerFrame {
+            statusAnchorPlayerFrame = win.frame
+            statusPanel.reposition(bar: bar, screen: screenRectForStatus(bar: bar, playerFrame: win.frame), playerBounds: win.frame)
+          }
+        } else {
+          statusPanel.hide(immediate: true)
+        }
+      }
     }
     if moved { fastUntil = Date().addingTimeInterval(0.4) }
     // Nothing tells us when another app's window changes by itself, so look often while things change and rarely otherwise.

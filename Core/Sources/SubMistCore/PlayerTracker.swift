@@ -134,6 +134,20 @@ public struct PlayerTracker: Sendable {
     windows.first { $0.owner == owner && canPlay($0) }
   }
 
+  /// Picks which window to scan when the user triggers subtitle detection.
+  /// Handles cases where SubMist itself became frontmost (for example via the menu bar or permission guide).
+  public static func detectionTarget(
+    preferredWindowID: Int? = nil, preferredOwner: Int? = nil, ownOwner: Int, in windows: [WindowSnapshot]
+  ) -> WindowSnapshot? {
+    if let preferredWindowID, let exact = windows.first(where: { $0.id == preferredWindowID && canPlay($0) }) {
+      return exact
+    }
+    if let preferredOwner, let owned = frontPlayer(owner: preferredOwner, in: windows) {
+      return owned
+    }
+    return windows.first { $0.owner != ownOwner && canPlay($0) }
+  }
+
   /// A browser reports its front tab even when that window is too small to play video.
   public static func frontBrowserPlayer(owner: Int, in windows: [WindowSnapshot]) -> WindowSnapshot? {
     var browser = windows.lazy.filter { $0.owner == owner && $0.isNormalLevel }.makeIterator()

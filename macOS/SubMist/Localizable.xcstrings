@@ -81,6 +81,16 @@
         }
       }
     },
+    "Aligned to subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已对准字幕"
+          }
+        }
+      }
+    },
     "All blurs are currently hidden.": {
       "localizations": {
         "zh-Hans": {
@@ -321,6 +331,16 @@
         }
       }
     },
+    "Detect Subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别字幕"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "zh-Hans": {
@@ -391,6 +411,16 @@
         }
       }
     },
+    "Draw Manually": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自己画框"
+          }
+        }
+      }
+    },
     "Draw Over the Subtitles": {
       "localizations": {
         "zh-Hans": {
@@ -417,6 +447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "English"
+          }
+        }
+      }
+    },
+    "Finding subtitles…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在识别字幕…"
           }
         }
       }
@@ -711,6 +751,16 @@
         }
       }
     },
+    "No subtitles found. Try again when someone speaks.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没找到字幕，等有人说话时再试"
+          }
+        }
+      }
+    },
     "Not Now": {
       "localizations": {
         "zh-Hans": {
@@ -947,6 +997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除 %@"
+          }
+        }
+      }
+    },
+    "Rescan Subtitles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新识别字幕"
           }
         }
       }
@@ -1231,6 +1291,16 @@
         }
       }
     },
+    "Text did not change — confirm position": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字未变化，请确认位置"
+          }
+        }
+      }
+    },
     "Then quit SubMist and open it again. If macOS offers “Quit & Reopen”, choose that.": {
       "localizations": {
         "zh-Hans": {
@@ -1247,6 +1317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅本次运行有效"
+          }
+        }
+      }
+    },
+    "Try Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再试一次"
           }
         }
       }

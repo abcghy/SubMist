@@ -855,7 +855,7 @@ setbuf(stdout, nil)
 
   let rival = HotKeys(onToggleBlur: {}, onPeekChange: { _ in })
   let contested = HotKey(keyCode: 40, modifiers: [.option, .shift])  // ⌥⇧K
-  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil, drawArea: nil))
+  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil, drawArea: nil, detectSubtitles: nil))
   check(manager.setHotKey(contested, for: .toggleBlur)?.kind == .appConflict, "detects conflict with another app")
   check(manager.hotKey(for: .toggleBlur) == customToggle, "app conflict preserves previous working shortcut")
   rival.unregisterAll()
@@ -1094,7 +1094,362 @@ setbuf(stdout, nil)
   checkCorruptProfileSettings(defaults: defaults, preferences: preferences, screenCapture: makePermission())
   check([capture.looked, capture.asked, capture.opened] == capturesSoFar, "remembering blurs per app never touches screen recording")
 
+  checkSubtitleOCR(defaults: defaults, preferences: preferences)
+
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)
+}
+
+/// Renders a synthetic 1280×720 video frame with optional hard subtitles, corner logo, and scrolling top danmaku.
+/// Strokes are drawn before fill so Vision sees realistic outlined subtitles.
+private func renderSubtitleFrame(
+  subtitle: String?, danmaku: (text: String, xFraction: Double)? = nil, cornerLogo: String? = "TV-NEWS"
+) -> CGImage {
+  let width = 1280
+  let height = 720
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  let bg = NSGradient(
+    starting: NSColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1), ending: NSColor(red: 0.08, green: 0.10, blue: 0.15, alpha: 1))
+  bg?.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
+
+  func drawOutlined(_ text: String, fontSize: CGFloat, centerX: CGFloat, centerY: CGFloat, alpha: CGFloat = 1.0) {
+    let font = NSFont.boldSystemFont(ofSize: fontSize)
+    let strokeAttrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: NSColor.black.withAlphaComponent(alpha),
+      .strokeColor: NSColor.black.withAlphaComponent(alpha),
+      .strokeWidth: 6.0,
+    ]
+    let fillAttrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: NSColor.white.withAlphaComponent(alpha),
+    ]
+    let size = (text as NSString).size(withAttributes: fillAttrs)
+    let pt = NSPoint(x: centerX - size.width / 2, y: centerY - size.height / 2)
+    (text as NSString).draw(at: pt, withAttributes: strokeAttrs)
+    (text as NSString).draw(at: pt, withAttributes: fillAttrs)
+  }
+
+  if let cornerLogo {
+    drawOutlined(cornerLogo, fontSize: 30, centerX: CGFloat(width) * 0.90, centerY: CGFloat(height) * 0.92, alpha: 0.9)
+  }
+  if let danmaku {
+    drawOutlined(danmaku.text, fontSize: 32, centerX: CGFloat(width) * danmaku.xFraction, centerY: CGFloat(height) * 0.85, alpha: 0.95)
+  }
+  if let subtitle {
+    // AppKit origin is bottom-left; y = 12% from bottom places the subtitle near top-left y ≈ 0.85.
+    drawOutlined(subtitle, fontSize: 44, centerX: CGFloat(width) * 0.50, centerY: CGFloat(height) * 0.14, alpha: 1.0)
+  }
+  NSGraphicsContext.restoreGraphicsState()
+  return rep.cgImage!
+}
+
+/// End-to-end check of OCR subtitle detection using real Vision recognition against stand-in player frames.
+@MainActor func checkSubtitleOCR(defaults: UserDefaults, preferences: AppPreferences) {
+  let screen = NSScreen.screens[0].frame
+  let stand = Stand(screen.minX + 120, 140, 800, 450, "ocr-player")
+  defer { stand.process.terminate() }
+  stand.send("front")
+  spin(0.5)
+  guard let playerWin = stand.window else {
+    check(false, "OCR stand-in player opened")
+    return
+  }
+
+  let capture = FakeCapture()
+  let ocrState = OSAllocatedUnfairLock(
+    initialState: (
+      frames: [CGImage](), stubBoxes: [[OCRTextBox]]?.none, index: 0, calls: 0, capturedWindowIDs: [Int](),
+      diags: [SubtitleOCR.RecognitionDiagnostics]()
+    ))
+  let ocr = SubtitleOCR(
+    frameCount: 5,
+    frameInterval: 0.12,
+    captureFrame: { windowID in
+      ocrState.withLock { state in
+        state.calls += 1
+        state.capturedWindowIDs.append(windowID)
+        guard !state.frames.isEmpty else { return nil }
+        let idx = min(state.index, state.frames.count - 1)
+        state.index += 1
+        return state.frames[idx]
+      }
+    },
+    recognizeFrame: { image in
+      if let stub = ocrState.withLock({ state -> [OCRTextBox]? in
+        guard let list = state.stubBoxes, !list.isEmpty else { return nil }
+        let idx = min(max(0, state.index - 1), list.count - 1)
+        return list[idx]
+      }) {
+        return stub
+      }
+      let (boxes, diag) = SubtitleOCR.recognizeWithDiagnostics(image)
+      let frameNum = ocrState.withLock { state -> Int in
+        state.diags.append(diag)
+        return state.diags.count
+      }
+      print(
+        String(
+          format: "       ocr frame %d: %.0f ms, boxes=%d, plausible=%d, err=%@",
+          frameNum, diag.milliseconds, diag.boxCount, diag.plausibleCount, diag.errorDescription ?? "none"))
+      return boxes
+    }
+  )
+  let permission = ScreenCapturePermission(preferences: preferences, defaults: defaults, system: capture.system)
+  let manager = BlurManager(screenCapture: permission, defaults: defaults, subtitleOCR: ocr)
+  defer {
+    manager.cancelSubtitleDetection()
+    manager.unregisterHotKeys()
+  }
+
+  func resetFrames(_ frames: [CGImage], stubBoxes: [[OCRTextBox]]? = nil) {
+    ocrState.withLock { $0 = (frames, stubBoxes, 0, 0, [], []) }
+  }
+
+  func ocrSummary() -> String {
+    let snapshot = ocrState.withLock { ($0.calls, $0.capturedWindowIDs, $0.diags) }
+    let times = snapshot.2.map { "\(Int($0.milliseconds))ms(\($0.boxCount)/\($0.plausibleCount))" }.joined(separator: ",")
+    return
+      "detecting=\(manager.isDetectingSubtitles), blurs=\(manager.blurs.count), status=\(String(describing: manager.statusPanel.currentState)), calls=\(snapshot.0), winIDs=\(snapshot.1), frames=[\(times)]"
+  }
+
+  func sendDetectHotKey() {
+    guard let id = manager.hotKeyCarbonID(for: .detectSubtitles) else { return }
+    var event: EventRef?
+    guard
+      CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, EventAttributes(kEventAttributeNone), &event) == noErr,
+      let event
+    else { return }
+    var hotKeyID = EventHotKeyID(signature: 0x534D_5354, id: id)
+    SetEventParameter(
+      event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+      MemoryLayout<EventHotKeyID>.size, &hotKeyID)
+    SendEventToEventTarget(event, GetEventDispatcherTarget())
+    ReleaseEvent(event)
+  }
+
+  let isCI = ProcessInfo.processInfo.environment["CI"] != nil
+  let ocrWaitLimit = isCI ? 20.0 : 8.0
+
+  // 1. Without screen recording permission, triggering OCR opens the guide and never invokes OCR capture.
+  capture.allowed = false
+  sendDetectHotKey()
+  spin(0.3)
+  check(
+    manager.screenCapture.window?.isVisible == true && ocrState.withLock { $0.calls == 0 },
+    "detect hotkey requests screen recording guide before running OCR")
+  manager.screenCapture.send(.dismissed)
+  spin(0.2)
+
+  // 2. Real Vision OCR across 5 frames with an initial silent frame, English/Japanese/Chinese subtitles, corner logo & scrolling danmaku.
+  let dynamicFrames: [CGImage] = [
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.72)),
+    renderSubtitleFrame(subtitle: "Today we are going to Tokyo", danmaku: ("SCROLLING DANMAKU", 0.56)),
+    renderSubtitleFrame(subtitle: "今日は東京へ行きます", danmaku: ("SCROLLING DANMAKU", 0.40)),
+    renderSubtitleFrame(subtitle: "今天我们一起去东京玩", danmaku: ("SCROLLING DANMAKU", 0.24)),
+    renderSubtitleFrame(subtitle: "Let us enjoy the trip", danmaku: ("SCROLLING DANMAKU", 0.12)),
+  ]
+  resetFrames(dynamicFrames)
+  capture.allowed = true
+  stand.send("front")
+  spin(0.2)
+  sendDetectHotKey()
+  check(
+    wait(1.0) { manager.isDetectingSubtitles && manager.statusPanel.currentState == .scanning } != nil,
+    "OCR shows scanning status pill without stealing focus", ocrSummary())
+  check(!manager.statusPanel.panel.isKeyWindow, "scanning status pill does not take keyboard focus")
+  let finishedFirst = wait(ocrWaitLimit) { !manager.isDetectingSubtitles }
+  check(
+    finishedFirst != nil && manager.blurs.count == 1,
+    "real Vision OCR locates subtitles and creates blur", ocrSummary())
+
+  guard let blur = manager.blurs.first else {
+    check(false, "OCR created a blur for the player", ocrSummary())
+    return
+  }
+  check(
+    blur.area.y > 0.70 && blur.area.y + blur.area.height <= 1.0 && blur.area.width >= 0.59,
+    "OCR blur covers the bottom subtitle region with padding and excludes top danmaku/logo",
+    "area: \(blur.area)")
+  check(!blur.isAdjusting, "changing subtitles apply directly without adjust confirmation")
+  check(manager.statusPanel.currentState == .found, "aligned confirmation pill appears after locating subtitles")
+  check(wait(2.2) { !manager.statusPanel.isVisible } != nil, "aligned confirmation pill dismisses after 1.3 s")
+
+  // 3. Rescanning an existing blur keeps subtitles covered, sweeps the shimmer smoothly, and glides without a 1-frame jump.
+  let wrongRect = Rect(x: playerWin.frame.x + 120, y: playerWin.frame.y + 150, width: 420, height: 60)
+  manager.add(wrongRect)
+  spin(0.2)
+  guard let rescanBlur = manager.blurs.first else { return }
+
+  // Verify animateToArea does not jump to destination on frame 0 before starting the spring glide.
+  if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    let startMidY = rescanBlur.visibleArea.midY
+    let targetRel = RelativeArea(x: 0.2, y: 0.80, width: 0.6, height: 0.10)
+    rescanBlur.animateToArea(targetRel)
+    let immediateMidY = rescanBlur.visibleArea.midY
+    check(
+      abs(immediateMidY - startMidY) < 5,
+      "alignment glide does not jump to the destination before animating",
+      "start=\(Int(startMidY)), immediate=\(Int(immediateMidY))")
+    spin(0.8)
+    manager.add(wrongRect)
+    spin(0.2)
+  }
+  guard let rescanTarget = manager.blurs.first else { return }
+  resetFrames(dynamicFrames)
+  manager.detectSubtitles(for: rescanTarget)
+  var uncoveredDuringScan = 0
+  var shimmerSamples: [Double] = []
+  let scanStart = Date()
+  while manager.isDetectingSubtitles && Date().timeIntervalSince(scanStart) < ocrWaitLimit {
+    spin(0.02)
+    let list = WindowList.onScreen()
+    let bIdx = list.firstIndex { $0.id == rescanTarget.panel.windowNumber }
+    let pIdx = list.firstIndex { $0.owner == Int(stand.process.processIdentifier) && $0.frame.height > 150 }
+    if !(rescanTarget.panel.isVisible && bIdx != nil && pIdx != nil && bIdx! < pIdx!) {
+      uncoveredDuringScan += 1
+    }
+    if let sx = rescanTarget.panel.shimmerPresentationX {
+      shimmerSamples.append(sx)
+    }
+  }
+  check(uncoveredDuringScan == 0, "existing blur never uncovers subtitles while scanning", "uncovered: \(uncoveredDuringScan)")
+  if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    let span = (shimmerSamples.max() ?? 0) - (shimmerSamples.min() ?? 0)
+    check(
+      span > 40, "scanning shimmer advances across the blur bar instead of restarting every tick",
+      "span=\(Int(span)), min=\(Int(shimmerSamples.min() ?? 0)), max=\(Int(shimmerSamples.max() ?? 0))")
+  }
+  check(!rescanTarget.panel.isScanning && rescanTarget.panel.shimmerPresentationX == nil, "scanning shimmer stops after detection")
+  check(
+    wait(1.5) { rescanTarget.area.y > 0.70 } != nil, "rescan glides existing blur to the detected subtitles",
+    "area: \(rescanTarget.area)")
+  spin(0.6)
+
+  // 4. Static unchanged text across 5 frames enters adjust mode so the user can confirm or discard it.
+  let staticFrame = renderSubtitleFrame(subtitle: "Breaking News Live Broadcast", danmaku: nil)
+  resetFrames(Array(repeating: staticFrame, count: 5))
+  manager.detectSubtitles(for: rescanTarget)
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && rescanTarget.isAdjusting && rescanTarget.adjustPanel?.isVisible == true } != nil,
+    "static unchanged text enters adjust mode for confirmation", ocrSummary())
+  rescanTarget.isAdjusting = false
+  spin(0.3)
+
+  // 5. Frames with only corner logo and scrolling danmaku show not-found prompt and offer manual drawing fallback.
+  let emptyFrames: [CGImage] = [
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.75)),
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.58)),
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.41)),
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.25)),
+    renderSubtitleFrame(subtitle: nil, danmaku: ("SCROLLING DANMAKU", 0.10)),
+  ]
+  resetFrames(emptyFrames)
+  manager.detectSubtitles(for: rescanTarget)
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.statusPanel.currentState == .notFound } != nil,
+    "shows not-found prompt when only logo and danmaku are present", ocrSummary())
+  check(rescanTarget.panel.isVisible && !manager.statusPanel.panel.isKeyWindow, "not-found prompt keeps existing blur and focus")
+  check(
+    press(preferences.localized("Draw Manually"), in: manager.statusPanel.panel) && !manager.picker.panels.isEmpty,
+    "\"Draw Manually\" in not-found prompt launches manual area picker")
+  if let sheet = manager.picker.panels.first {
+    sheet.cancelOperation(nil)
+    sheet.contentView?.cancelOperation(nil)
+  }
+  check(manager.picker.panels.isEmpty, "manual picker opened from not-found prompt cancels cleanly")
+
+  // 6. Without an existing blur, a status pill over the player hides when another app covers the player.
+  //    Uses stubbed empty observations since real Vision OCR was already exercised in steps 2–5.
+  for b in manager.blurs { manager.remove(b) }
+  spin(0.2)
+  let placeholderFrames = Array(repeating: staticFrame, count: 5)
+  resetFrames(placeholderFrames, stubBoxes: Array(repeating: [], count: 5))
+  stand.send("front")
+  spin(0.2)
+  manager.detectSubtitles()
+  check(
+    wait(ocrWaitLimit) { !manager.isDetectingSubtitles && manager.statusPanel.currentState == .notFound } != nil,
+    "not-found prompt shows even when no blur exists yet", ocrSummary())
+  let chatCover = Stand(screen.minX + 120, 140, 800, 450, "chat")
+  defer { chatCover.process.terminate() }
+  chatCover.send("front")
+  check(
+    wait(1.5) { !manager.statusPanel.isVisible } != nil,
+    "status pill hides when another app covers the player while no blur exists")
+  chatCover.process.terminate()
+  spin(0.3)
+
+  // 7. Two windows of the same app: when an existing blur tracks window 1 and window 2 is in front,
+  //    detectSubtitles() scans window 2 and replaces the blur on window 2 (behind, minimised, and closed).
+  //    Uses stubbed OCR boxes to keep cloud Intel check time well under the job timeout while testing target selection.
+  let owner = Int(stand.process.processIdentifier)
+  let stubSubtitleFrames: [[OCRTextBox]] = [
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line one")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line two")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line three")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line four")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line five")],
+  ]
+  func blurCoversWindow(_ windowID: Int) -> Bool {
+    guard let active = manager.blurs.first, active.lastPlayerID == windowID, active.panel.isVisible else { return false }
+    let list = WindowList.onScreen()
+    guard let bIdx = list.firstIndex(where: { $0.id == active.panel.windowNumber }),
+      let pIdx = list.firstIndex(where: { $0.id == windowID })
+    else { return false }
+    return bIdx < pIdx
+  }
+
+  for scenario in ["behind", "minimised", "closed"] {
+    for b in manager.blurs { manager.remove(b) }
+    if scenario == "closed" { stand.send("restore") }
+    stand.send("front")
+    // Restoring from minimise animates the window from a smaller intermediate frame; wait until it reaches its full frame.
+    let win1Ready = wait(3.0) {
+      guard let front = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen()) else { return false }
+      return front.id == playerWin.id && near(front.frame, playerWin.frame)
+    }
+    check(win1Ready != nil, "two-window setup brings window 1 to front (\(scenario))")
+    manager.add(Rect(x: playerWin.frame.x + 100, y: playerWin.frame.y + 280, width: 500, height: 60))
+    spin(0.2)
+    check(manager.blurs.first?.lastPlayerID == playerWin.id, "initial blur tracks window 1 (\(scenario))")
+
+    if scenario == "minimised" {
+      stand.send("minimise")
+    } else if scenario == "closed" {
+      stand.send("close")
+    }
+    stand.send("sibling")
+    guard
+      wait(
+        2.0,
+        until: {
+          guard let front = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen()) else { return false }
+          return front.id != playerWin.id
+        }) != nil,
+      let win2 = PlayerTracker.frontPlayer(owner: owner, in: WindowList.onScreen())
+    else {
+      check(false, "window 2 comes to front (\(scenario))")
+      continue
+    }
+    spin(0.2)
+    resetFrames(placeholderFrames, stubBoxes: stubSubtitleFrames)
+    manager.detectSubtitles()
+    let done = wait(ocrWaitLimit) { !manager.isDetectingSubtitles }
+    let capturedIDs = ocrState.withLock { $0.capturedWindowIDs }
+    check(
+      done != nil && !capturedIDs.isEmpty && capturedIDs.allSatisfy { $0 == win2.id },
+      "detectSubtitles scans front window 2 instead of old blurred window 1 (\(scenario))",
+      "win1=\(playerWin.id), win2=\(win2.id), captured=\(capturedIDs)")
+    check(
+      wait(1.0) { blurCoversWindow(win2.id) } != nil,
+      "detectSubtitles moves blur to cover front window 2 (\(scenario))",
+      "tracked=\(String(describing: manager.blurs.first?.lastPlayerID)), win2=\(win2.id)")
+    spin(0.2)
+  }
 }
 MainActor.assumeIsolated { runChecks() }

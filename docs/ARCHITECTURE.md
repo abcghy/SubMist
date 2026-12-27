@@ -17,8 +17,7 @@
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
 | `ToolbarLayout` | 工具栏（上方/下方/内部）、样式面板与尺寸提示的位置计算 |
 | `ScreenCapturePermissionFlow` | 录屏权限处于哪种状态，引导显示哪一页，什么时候才能向系统请求 |
-
-以后还会从 OCR 结果判断哪些是字幕。
+| `SubtitleDetector` | 多帧 OCR 聚合、排除台标/弹幕/水印、按行分语言、字幕余量与静态候选确认策略 |
 
 CI 会在 macOS、Linux、Windows 上都编译并测试 Core，一旦混进平台专属代码就会失败。
 
@@ -29,10 +28,10 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | 能力 | macOS 用什么 |
 |---|---|
 | 模糊窗口 | `NSPanel` + `NSGlassEffectView`（macOS 26+），见下文 |
-| 截取画面（还没做） | ScreenCaptureKit（`SCScreenshotManager`，macOS 14+） |
-| 文字识别（还没做） | Vision |
+| 截取画面 | ScreenCaptureKit（`SCScreenshotManager`，macOS 14+），单窗口抓取不截到模糊条 |
+| 文字识别 | Vision（`VNRecognizeTextRequest`，精确模式 + 自动检测语言，只在内存中处理） |
 | 前台软件和窗口位置 | `NSWorkspace`、`CGWindowListCopyWindowInfo` |
-| 全局快捷键（还没做） | `RegisterEventHotKey` |
+| 全局快捷键 | `RegisterEventHotKey` |
 | 菜单栏和设置 | SwiftUI |
 
 `macOS/SubMist/` 里的文件：
@@ -50,6 +49,8 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | `AreaPicker` | 画框 |
 | `ScreenCapturePermission` | 唯一向系统查询和请求权限的地方。识别字幕从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，别的功能不碰它 |
 | `ScreenCaptureGuide` | 录屏权限的引导页 |
+| `SubtitleOCR` | 用 ScreenCaptureKit 单窗口多帧截取画面，并用 Vision 精确模式识别字幕，图片与文字只在内存中即时释放 |
+| `DetectionStatusPanel` | 识别中、已对准字幕、没找到字幕（再试一次 / 自己画框）的悬浮状态提示 |
 | `PrivateGaussian` | 唯一使用私有 API 的地方 |
 | `WindowList`、`ScreenGeometry` | 读取系统窗口列表，换算两套坐标 |
 

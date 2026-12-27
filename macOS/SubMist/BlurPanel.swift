@@ -27,6 +27,8 @@ final class BlurPanel: NSPanel {
 
   private let blurContainer = NSView()
   private let clip = CALayer()
+  private let shimmerClipLayer = CALayer()
+  private let shimmerGradientLayer = CAGradientLayer()
   private let hintBorderLayer = CALayer()
   private var look: Look?
   private var area: Rect?
@@ -34,6 +36,8 @@ final class BlurPanel: NSPanel {
   private var solidLayer: CALayer?
   private var isPeeking = false
   private var isAdjusting = false
+  private(set) var isScanning = false
+  private var shimmerAnimatedSize: CGSize?
   private var targetHintOpacity = 0.0
 
   private var peekSpring = SmoothSpring(value: 1)
@@ -53,6 +57,11 @@ final class BlurPanel: NSPanel {
   var hintOpacity: Double { hintSpring.clampedValue }
   /// Current effective Gaussian radius (exposed for checks).
   var currentGaussianRadius: Double { effectiveGaussianRadius }
+  /// Current presentation x-position of the scanning shimmer band inside the blur bar (exposed for checks).
+  var shimmerPresentationX: Double? {
+    guard isScanning, !shimmerClipLayer.isHidden else { return nil }
+    return Double((shimmerGradientLayer.presentation() ?? shimmerGradientLayer).position.x)
+  }
 
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
@@ -76,6 +85,23 @@ final class BlurPanel: NSPanel {
     blurContainer.layer?.mask = clip
     root.addSubview(blurContainer)
 
+    // Design spec: 34% white shimmer sweeping left-to-right every 1.80 s while scanning, clipped to the blur bar.
+    shimmerClipLayer.masksToBounds = true
+    shimmerClipLayer.cornerCurve = .continuous
+    shimmerClipLayer.isHidden = true
+    shimmerGradientLayer.colors = [
+      NSColor.white.withAlphaComponent(0.0).cgColor,
+      NSColor.white.withAlphaComponent(0.16).cgColor,
+      NSColor.white.withAlphaComponent(0.34).cgColor,
+      NSColor.white.withAlphaComponent(0.16).cgColor,
+      NSColor.white.withAlphaComponent(0.0).cgColor,
+    ]
+    shimmerGradientLayer.locations = [0.0, 0.30, 0.50, 0.70, 1.0]
+    shimmerGradientLayer.startPoint = CGPoint(x: 0, y: 0.5)
+    shimmerGradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
+    shimmerClipLayer.addSublayer(shimmerGradientLayer)
+    root.layer?.addSublayer(shimmerClipLayer)
+
     hintBorderLayer.cornerCurve = .continuous
     hintBorderLayer.borderWidth = 1.0
     hintBorderLayer.borderColor = NSColor.white.cgColor
@@ -93,6 +119,8 @@ final class BlurPanel: NSPanel {
 
   override func orderOut(_ sender: Any?) {
     stopDisplayLink()
+    stopShimmerAnimation()
+    isScanning = false
     animatingFromSelection = false
     peekSpring.snap(to: isPeeking ? 0 : 1)
     adjustSpring.snap(to: isAdjusting ? 1 : 0)
@@ -131,6 +159,7 @@ final class BlurPanel: NSPanel {
     blurContainer.subviews.first?.frame = bounds
     let visibleBounds = bounds.insetBy(dx: margin, dy: margin)
     clip.frame = visibleBounds
+    shimmerClipLayer.frame = visibleBounds
     hintBorderLayer.frame = visibleBounds
     let targetRadius = targetCornerRadius(for: area)
     if !animatingFromSelection {
@@ -142,6 +171,9 @@ final class BlurPanel: NSPanel {
     self.look = look
     self.area = area
     applyAppearance()
+    if isScanning {
+      updateShimmerAnimation()
+    }
     CATransaction.commit()
   }
 
@@ -189,6 +221,17 @@ final class BlurPanel: NSPanel {
     adjustSpring.setTarget(adjusting ? 1.0 : 0.0, duration: SmoothSpring.adjustDuration, reducedMotion: reducedMotion)
     applyAppearance()
     syncDisplayLink()
+  }
+
+  /// Shows or hides the left-to-right scanning shimmer while keeping subtitles covered.
+  /// Respects Reduce Motion by disabling the sweep animation, and avoids restarting an active sweep when bounds have not changed.
+  func setScanning(_ scanning: Bool) {
+    if scanning == isScanning {
+      if scanning { updateShimmerAnimation() }
+      return
+    }
+    isScanning = scanning
+    updateShimmerAnimation()
   }
 
   /// Animates the hover pre-cue border (`0` idle, `0.45` dwell hint, `0.30` toolbar open).
@@ -245,6 +288,7 @@ final class BlurPanel: NSPanel {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     clip.cornerRadius = currentCorner
+    shimmerClipLayer.cornerRadius = currentCorner
     hintBorderLayer.cornerRadius = currentCorner
     hintBorderLayer.opacity = Float(hintSpring.clampedValue)
 
@@ -288,6 +332,47 @@ final class BlurPanel: NSPanel {
     displayLink?.invalidate()
     displayLink = nil
     lastFrameTimestamp = nil
+  }
+
+  private func updateShimmerAnimation() {
+    let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let size = shimmerClipLayer.bounds.size
+    guard isScanning, !reducedMotion, size.width > 0, size.height > 0 else {
+      stopShimmerAnimation()
+      return
+    }
+    // `AppBlur.update` runs at 4–60 Hz while scanning; keep the in-flight sweep running unless the bar changed size.
+    if !shimmerClipLayer.isHidden, shimmerAnimatedSize == size, shimmerGradientLayer.animation(forKey: "scanShimmer") != nil {
+      return
+    }
+    let width = size.width
+    let height = size.height
+    let bandWidth = max(120.0, width * 0.42)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    shimmerClipLayer.isHidden = false
+    shimmerGradientLayer.bounds = CGRect(x: 0, y: 0, width: bandWidth, height: height)
+    shimmerGradientLayer.position = CGPoint(x: -bandWidth / 2, y: height / 2)
+    CATransaction.commit()
+
+    let sweep = CABasicAnimation(keyPath: "position.x")
+    sweep.fromValue = -bandWidth / 2
+    sweep.toValue = width + bandWidth / 2
+    sweep.duration = 1.80
+    sweep.repeatCount = .infinity
+    sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.55, 1.0)
+    shimmerGradientLayer.removeAnimation(forKey: "scanShimmer")
+    shimmerGradientLayer.add(sweep, forKey: "scanShimmer")
+    shimmerAnimatedSize = size
+  }
+
+  private func stopShimmerAnimation() {
+    shimmerAnimatedSize = nil
+    shimmerGradientLayer.removeAnimation(forKey: "scanShimmer")
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    shimmerClipLayer.isHidden = true
+    CATransaction.commit()
   }
 
   private func advanceAnimations(_ link: CADisplayLink) {

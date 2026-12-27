@@ -15,6 +15,7 @@ final class ToolbarPanel {
   struct Callbacks {
     var onPeekChange: (Bool) -> Void
     var onAdjust: () -> Void
+    var onDetectSubtitles: () -> Void = {}
     var onClose: () -> Void
     var onRedraw: () -> Void
     var onResetDefault: () -> Void
@@ -96,6 +97,11 @@ final class ToolbarPanel {
         self?.hideTooltip()
         self?.setStylePopoverOpen(false)
         self?.callbacks.onAdjust()
+      },
+      onDetectSubtitles: { [weak self] in
+        self?.hideTooltip()
+        self?.setStylePopoverOpen(false)
+        self?.callbacks.onDetectSubtitles()
       },
       onToggleStyle: { [weak self] in
         guard let self else { return }
@@ -181,16 +187,19 @@ final class ToolbarPanel {
   }
 
   /// Shows or repositions the toolbar for `mode` around `bar` within `screen`.
-  func show(mode: Mode, bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?) {
+  func show(mode: Mode, bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?, adjustNotice: String? = nil) {
     hideWorkItem?.cancel()
     hideWorkItem = nil
     model.refreshAccessibility()
 
     let modeChanged = model.mode != mode
-    if modeChanged {
+    let noticeChanged = mode == .adjust && model.adjustNotice != adjustNotice
+    if modeChanged || noticeChanged {
       setStylePopoverOpen(false)
       hideTooltip()
       model.mode = mode
+      model.adjustNotice = mode == .adjust ? adjustNotice : nil
+      if noticeChanged { measuredWidthByMode.removeValue(forKey: .adjust) }
       // On macOS 14–15, `@Observable` updates are deferred until the next layout pass; reassigning `rootView`
       // forces `NSHostingView` to rebuild its layout tree synchronously before `fittingSize` is queried.
       toolbarHost.rootView = ToolbarContentView(model: model)
@@ -219,7 +228,7 @@ final class ToolbarPanel {
   /// Updates position while already visible (for example when the player window moves or resizes).
   func reposition(bar: Rect, screen: Rect, playerBounds: Rect?) {
     guard model.isPresented else { return }
-    show(mode: model.mode, bar: bar, screen: screen, playerBounds: playerBounds, anchorX: lastAnchorX)
+    show(mode: model.mode, bar: bar, screen: screen, playerBounds: playerBounds, anchorX: lastAnchorX, adjustNotice: model.adjustNotice)
   }
 
   /// Smoothly dismisses the toolbar (and any open style popover / tooltip).
@@ -424,6 +433,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 private struct ToolbarActions {
   var onPeekChange: (Bool) -> Void = { _ in }
   var onAdjust: () -> Void = {}
+  var onDetectSubtitles: () -> Void = {}
   var onToggleStyle: () -> Void = {}
   var onClose: () -> Void = {}
   var onRedraw: () -> Void = {}
@@ -451,6 +461,7 @@ private final class ToolbarViewModel {
   var style: BlurStyle
   var strength: BlurStrength
   var tooltipText: String?
+  var adjustNotice: String?
   var reduceMotion = false
   var reduceTransparency = false
 
@@ -540,7 +551,7 @@ private struct ToolbarContentView: View {
     }
     .background(ToolbarLocalFrameReader { model.actions.onFirstGroupFrame($0) })
 
-    // Group 2: Adjust Position + Style (Rescan Subtitles is hidden until #14)
+    // Group 2: Adjust Position + Rescan Subtitles + Style
     ToolbarGroupCapsule(
       index: 1, isPresented: model.isPresented, side: model.side, dimmed: model.isPeeking,
       reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
@@ -552,6 +563,14 @@ private struct ToolbarContentView: View {
           isSelected: false,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onAdjust() },
+          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+        )
+        ToolbarIconButton(
+          symbol: "text.viewfinder",
+          title: String(localized: "Rescan Subtitles"),
+          isSelected: false,
+          usesAdaptiveGlass: model.usesAdaptiveGlass,
+          action: { model.actions.onDetectSubtitles() },
           onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
         )
         ToolbarIconButton(
@@ -584,8 +603,20 @@ private struct ToolbarContentView: View {
 
   @ViewBuilder
   private var adjustGroups: some View {
+    if let notice = model.adjustNotice {
+      ToolbarGroupCapsule(
+        index: 0, isPresented: model.isPresented, side: model.side, dimmed: false,
+        reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
+      ) {
+        Text(notice)
+          .font(.system(size: 13, weight: .regular))
+          .fixedSize()
+          .padding(.horizontal, 12)
+      }
+    }
+
     ToolbarGroupCapsule(
-      index: 0, isPresented: model.isPresented, side: model.side, dimmed: false,
+      index: model.adjustNotice == nil ? 0 : 1, isPresented: model.isPresented, side: model.side, dimmed: false,
       reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
     ) {
       HStack(spacing: 4) {
@@ -609,7 +640,7 @@ private struct ToolbarContentView: View {
     }
 
     ToolbarGroupCapsule(
-      index: 1, isPresented: model.isPresented, side: model.side, dimmed: false,
+      index: model.adjustNotice == nil ? 1 : 2, isPresented: model.isPresented, side: model.side, dimmed: false,
       reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
     ) {
       Button {

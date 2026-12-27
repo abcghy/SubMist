@@ -23,7 +23,7 @@ final class ScreenCapturePermission: NSObject, NSWindowDelegate {
 
   private(set) var flow = ScreenCapturePermissionFlow()
   @ObservationIgnored private(set) var window: NSWindow?
-  @ObservationIgnored private let preferences: AppPreferences
+  @ObservationIgnored let preferences: AppPreferences
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let system: System
   @ObservationIgnored private var hasRequestedThisRun = false
