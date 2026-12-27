@@ -182,3 +182,9 @@ private func safariInFullScreen() -> PlayerTracker {
   #expect(locate(&t, [], existing: all) == nil)
   #expect(locate(&t, [window(1)], existing: all) == nil)
 }
+
+@Test func restoringUsesFirstPlayableWindowOfSelectedApp() {
+  let windows = [window(1, owner: 8), window(2, normal: false), window(3, .zero), window(4), window(5)]
+  #expect(PlayerTracker.frontPlayer(owner: 7, in: windows)?.id == 4)
+  #expect(PlayerTracker.frontPlayer(owner: 9, in: windows) == nil)
+}

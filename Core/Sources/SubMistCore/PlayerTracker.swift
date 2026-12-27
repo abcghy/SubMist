@@ -130,6 +130,10 @@ public struct PlayerTracker: Sendable {
     windows.first { canPlay($0) && $0.frame.contains(x: area.midX, y: area.midY) }
   }
 
+  public static func frontPlayer(owner: Int, in windows: [WindowSnapshot]) -> WindowSnapshot? {
+    windows.first { $0.owner == owner && canPlay($0) }
+  }
+
   private static func canPlay(_ window: WindowSnapshot) -> Bool {
     window.isNormalLevel && window.frame.width >= minimumWidth && window.frame.height >= minimumHeight
   }

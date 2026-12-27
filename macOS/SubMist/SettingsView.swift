@@ -395,7 +395,7 @@ private struct StyleSettingsTab: View {
           .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
       }
 
-      Section(preferences.localized("Blur Style")) {
+      Section(preferences.localized("Default Style for New Apps")) {
         Picker(preferences.localized("Style"), selection: styleBinding) {
           Text(preferences.localized("Glass"))
             .tag(BlurStyle.glass)
@@ -755,7 +755,11 @@ private struct AppsSettingsTab: View {
   let onDrawArea: () -> Void
 
   var body: some View {
-    if manager.blurs.isEmpty {
+    if manager.profileFileError {
+      Text(preferences.localized("App settings could not be saved. Changes are temporary."))
+        .foregroundStyle(.secondary).padding()
+    }
+    if manager.blurs.isEmpty && manager.profiles.apps.isEmpty {
       ContentUnavailableView {
         Label(preferences.localized("No Apps Blurred Yet"), systemImage: "captions.bubble")
       } description: {
@@ -784,13 +788,72 @@ private struct AppsSettingsTab: View {
             }
           }
         }
-        Section(preferences.localized("Active Blurred Apps")) {
-          ForEach(manager.blurs) { blur in
-            AppBlurRow(blur: blur, manager: manager, preferences: preferences)
+        ForEach(manager.profiles.apps) { profile in
+          SavedProfileSection(profile: profile, manager: manager, preferences: preferences)
+        }
+        let temporary = manager.blurs.filter { $0.bundleIdentifier == nil }
+        if !temporary.isEmpty {
+          Section(preferences.localized("This Session Only")) {
+            ForEach(temporary) { blur in
+              AppBlurRow(blur: blur, manager: manager, preferences: preferences)
+            }
           }
         }
       }
       .formStyle(.grouped)
+    }
+  }
+}
+
+private struct SavedProfileSection: View {
+  let profile: SavedAppProfile
+  let manager: BlurManager
+  let preferences: AppPreferences
+
+  private var name: String {
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: profile.id) else { return profile.id }
+    return FileManager.default.displayName(atPath: url.path)
+  }
+
+  private func binding<Value>(_ key: WritableKeyPath<SavedAppProfile, Value>) -> Binding<Value> {
+    Binding(
+      get: { (manager.profiles[profile.id] ?? profile)[keyPath: key] },
+      set: { value in manager.editProfile(profile.id) { $0[keyPath: key] = value } })
+  }
+
+  var body: some View {
+    Section(name) {
+      Toggle(preferences.localized("Show Blur"), isOn: binding(\.isEnabled))
+        .accessibilityLabel(preferences.localized("Show blur for \(name)"))
+      AppStylePickers(style: binding(\.style), strength: binding(\.strength), preferences: preferences)
+      Button(role: .destructive) {
+        manager.deleteProfile(profile.id)
+      } label: {
+        Label(preferences.localized("Remove"), systemImage: "trash")
+      }
+      .accessibilityLabel(preferences.localized("Remove \(name)"))
+    }
+  }
+}
+
+struct AppStylePickers: View {
+  @Binding var style: BlurStyle
+  @Binding var strength: BlurStrength
+  let preferences: AppPreferences
+
+  var body: some View {
+    let effective = style.available(glass: BlurManager.isGlassAvailable, gaussian: PrivateGaussian.isAvailable)
+    Picker(preferences.localized("Style"), selection: Binding(get: { effective }, set: { style = $0 })) {
+      if #available(macOS 26, *) { Text(preferences.localized("Glass")).tag(BlurStyle.glass) }
+      if PrivateGaussian.isAvailable { Text(preferences.localized("Gaussian Blur")).tag(BlurStyle.gaussian) }
+      Text(preferences.localized("Solid Black")).tag(BlurStyle.solid)
+    }
+    if effective == .gaussian {
+      Picker(preferences.localized("Strength"), selection: $strength) {
+        Text(preferences.localized("Light")).tag(BlurStrength.light)
+        Text(preferences.localized("Medium")).tag(BlurStrength.medium)
+        Text(preferences.localized("Strong")).tag(BlurStrength.strong)
+      }
     }
   }
 }

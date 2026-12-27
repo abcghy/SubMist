@@ -14,6 +14,7 @@ final class AppBlur: Identifiable {
     @objc func tick(_ link: CADisplayLink) { blur?.advanceBounce(link) }
   }
 
+  let bundleIdentifier: String?
   let appName: String
   let owner: Int
   var isShown = true {
@@ -45,8 +46,8 @@ final class AppBlur: Identifiable {
   @ObservationIgnored private var liveDragArea: Rect?
   @ObservationIgnored private var isDraggingAdjust = false
   @ObservationIgnored private var isToolbarBlocked = false
-  @ObservationIgnored private var lastStyle: BlurStyle
-  @ObservationIgnored private var lastStrength: BlurStrength
+  var style: BlurStyle { didSet { onStateChange?() } }
+  var strength: BlurStrength { didSet { onStateChange?() } }
   @ObservationIgnored private var lastPeeking = false
   @ObservationIgnored private var lastWindows: [WindowSnapshot] = []
   @ObservationIgnored private var lastPlayerID: Int
@@ -61,21 +62,20 @@ final class AppBlur: Identifiable {
 
   @ObservationIgnored var onStateChange: (() -> Void)?
   @ObservationIgnored var onPeekChange: ((Bool) -> Void)?
-  @ObservationIgnored var onStyleChange: ((BlurStyle) -> Void)?
-  @ObservationIgnored var onStrengthChange: ((BlurStrength) -> Void)?
   @ObservationIgnored var onRedrawRequested: (() -> Void)?
 
   nonisolated var id: Int { owner }
 
-  init(area: Rect, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium) {
+  init(area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium) {
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
+    bundleIdentifier = app?.bundleIdentifier
     appName = app?.localizedName ?? "?"
-    self.area = RelativeArea(area, in: player.frame)
+    self.area = area
     playerFrame = player.frame
-    currentVisibleArea = area
-    lastStyle = style
-    lastStrength = strength
+    currentVisibleArea = area.resolved(in: player.frame)
+    self.style = style
+    self.strength = strength
     lastPlayerID = player.id
     let windows = WindowList.initialWindows(safariOwner: app?.bundleIdentifier == "com.apple.Safari" ? player.owner : nil)
     tracker = PlayerTracker(
@@ -96,8 +96,8 @@ final class AppBlur: Identifiable {
         },
         onResetDefault: { [weak self] in self?.resetToDefaultPosition() },
         onDone: { [weak self] in self?.isAdjusting = false },
-        onStyleChange: { [weak self] style in self?.onStyleChange?(style) },
-        onStrengthChange: { [weak self] strength in self?.onStrengthChange?(strength) },
+        onStyleChange: { [weak self] style in self?.style = style },
+        onStrengthChange: { [weak self] strength in self?.strength = strength },
         onPopoverVisibilityChange: { [weak self] _ in self?.refreshHoverAfterControlChange() }
       )
     )
@@ -120,9 +120,7 @@ final class AppBlur: Identifiable {
 
   /// Puts the blur where it belongs. Returns true when the player has moved since the last call.
   @discardableResult
-  func update(windows: [WindowSnapshot], enabled: Bool, peeking: Bool = false, style: BlurStyle, strength: BlurStrength) -> Bool {
-    lastStyle = style
-    lastStrength = strength
+  func update(windows: [WindowSnapshot], enabled: Bool, peeking: Bool = false) -> Bool {
     lastPeeking = peeking
     lastWindows = windows
     toolbarPanel.sync(style: style, strength: strength, isPeeking: peeking)
@@ -171,7 +169,7 @@ final class AppBlur: Identifiable {
   func setPeeking(_ peeking: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
     lastPeeking = peeking
     panel.setPeeking(peeking)
-    toolbarPanel.sync(style: lastStyle, strength: lastStrength, isPeeking: peeking)
+    toolbarPanel.sync(style: style, strength: strength, isPeeking: peeking)
     if !isAdjusting {
       let mouse = currentPointer()
       hoverMachine.setPeeking(
@@ -245,7 +243,7 @@ final class AppBlur: Identifiable {
     let target = RelativeArea.defaultArea(in: playerFrame)
     area = RelativeArea(target, in: playerFrame)
     currentVisibleArea = target
-    panel.cover(target, style: lastStyle, strength: lastStrength)
+    panel.cover(target, style: style, strength: strength)
     if isAdjusting {
       adjustPanel?.cover(target, playerFrame: playerFrame)
       toolbarPanel.show(mode: .adjust, bar: target, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
@@ -259,7 +257,7 @@ final class AppBlur: Identifiable {
     let next = currentVisibleArea.nudged(dx: dx, dy: dy, within: playerFrame)
     area = RelativeArea(next, in: playerFrame)
     currentVisibleArea = next
-    panel.cover(next, style: lastStyle, strength: lastStrength)
+    panel.cover(next, style: style, strength: strength)
     adjustPanel?.cover(next, playerFrame: playerFrame)
     if isAdjusting && !isDraggingAdjust {
       toolbarPanel.show(mode: .adjust, bar: next, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: nil)
@@ -381,7 +379,7 @@ final class AppBlur: Identifiable {
             let result = from.draggedWithFeedback(edges, dx: dx, dy: dy, within: playerFrame)
             liveDragArea = result.rect
             currentVisibleArea = result.rect
-            panel.cover(result.rect, style: lastStyle, strength: lastStrength)
+            panel.cover(result.rect, style: style, strength: strength)
             adjustPanel?.cover(result.rect, playerFrame: playerFrame)
             return result
           },
@@ -395,7 +393,7 @@ final class AppBlur: Identifiable {
               liveDragArea = nil
               area = RelativeArea(clamped, in: playerFrame)
               currentVisibleArea = clamped
-              panel.cover(clamped, style: lastStyle, strength: lastStrength)
+              panel.cover(clamped, style: style, strength: strength)
               adjustPanel?.cover(clamped, playerFrame: playerFrame)
               onStateChange?()
             }
@@ -421,6 +419,7 @@ final class AppBlur: Identifiable {
   private func startBounceBack(from: Rect, to: Rect) {
     stopBounceAnimation()
     area = RelativeArea(to, in: playerFrame)
+    onStateChange?()
     bounceX.snap(to: from.x)
     bounceY.snap(to: from.y)
     bounceX.setTarget(to.x, duration: 0.40, bounce: 0.18, reducedMotion: false)
@@ -449,7 +448,7 @@ final class AppBlur: Identifiable {
     let frame = Rect(x: bounceX.value, y: bounceY.value, width: size.width, height: size.height)
     liveDragArea = frame
     currentVisibleArea = frame
-    panel.cover(frame, style: lastStyle, strength: lastStrength)
+    panel.cover(frame, style: style, strength: strength)
     if isAdjusting {
       adjustPanel?.cover(frame, playerFrame: playerFrame)
       if !isDraggingAdjust {
