@@ -422,6 +422,16 @@ setbuf(stdout, nil)
   sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
   check(wait(1) { manager.isEnabled && panel.isVisible && covered() } != nil, "toggle hotkey event restores the panel")
 
+  sendHotKeyEvent(.drawArea, kind: kEventHotKeyPressed)
+  check(wait(1) { !manager.picker.panels.isEmpty } != nil, "draw area hotkey event starts area picker")
+  if let pickerPanel = manager.picker.panels.first {
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: pickerPanel.windowNumber, context: nil,
+      characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    pickerPanel.sendEvent(esc)
+  }
+  check(manager.picker.panels.isEmpty, "escape cancels picker opened by draw area hotkey")
+
   sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
   check(manager.isPeeking, "peek hotkey press starts peeking")
   sendHotKeyEvent(.peek, kind: kEventHotKeyReleased)
@@ -468,9 +478,17 @@ setbuf(stdout, nil)
   // Shortcut validation, conflict preservation, reload, and persistence
   let invalid = HotKey(keyCode: 11, modifiers: [])
   let bareF17 = HotKey(keyCode: 64, modifiers: [])
+  let reservedCmdW = HotKey(keyCode: 13, modifiers: [.command])
   check(manager.setHotKey(invalid, for: .toggleBlur)?.kind == .invalid, "rejects shortcut without primary modifier")
+  check(manager.setHotKey(reservedCmdW, for: .toggleBlur)?.kind == .reserved, "rejects reserved common Command shortcut")
   check(manager.setHotKey(bareF17, for: .peek)?.kind == .invalid, "rejects bare function key for hold-to-peek")
   check(manager.setHotKey(bareF17, for: .toggleBlur) == nil, "allows bare function key for one-shot toggle")
+  // Rejecting a conflict while an action is unset must not leave a sticky issue in hotKeyIssues.
+  check(manager.setHotKey(nil, for: .drawArea) == nil, "clearing drawArea shortcut succeeds")
+  check(
+    manager.setHotKey(HotKeyBindings.standard.peek, for: .drawArea)?.kind == .duplicate(.peek),
+    "rejects conflicting assignment for unset action")
+  check(manager.hotKeyIssues[.drawArea] == nil, "rejected conflict on unset action leaves no persistent issue")
   manager.resetHotKeys()
 
   // Trying to bind toggleBlur to peek's key must reject AND keep the existing valid bindings across reloads.
@@ -504,7 +522,7 @@ setbuf(stdout, nil)
 
   let rival = HotKeys(onToggleBlur: {}, onPeekChange: { _ in })
   let contested = HotKey(keyCode: 40, modifiers: [.option, .shift])  // ⌥⇧K
-  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil))
+  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil, drawArea: nil))
   check(manager.setHotKey(contested, for: .toggleBlur)?.kind == .appConflict, "detects conflict with another app")
   check(manager.hotKey(for: .toggleBlur) == customToggle, "app conflict preserves previous working shortcut")
   rival.unregisterAll()
