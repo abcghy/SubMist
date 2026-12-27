@@ -44,6 +44,11 @@ public struct SmoothSpring: Equatable, Sendable {
   public static let peekDuration = 0.20
   /// Design spec: release to close uses `.smooth(duration: 0.34)`.
   public static let closeDuration = 0.34
+  /// Design spec: hover hint border and adjust-mode blur transition use `.smooth(duration: 0.30)`.
+  public static let hintDuration = 0.30
+  public static let adjustDuration = 0.30
+  /// Design spec: selection-to-blur transition blur fade uses `.smooth(duration: 0.45)`.
+  public static let selectionBlurDuration = 0.45
 
   public private(set) var value: Double
   public private(set) var velocity: Double = 0

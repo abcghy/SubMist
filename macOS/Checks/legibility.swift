@@ -123,6 +123,42 @@ func read(_ image: CGImage) -> String {
     )
     if style != .solid { rows.append((name, afterImage)) }
   }
+
+  // Verify adjust-mode weakened blur still keeps large CJK subtitles (48 pt and 64 pt) unreadable.
+  var adjustVariants: [(String, BlurStyle, BlurStrength)] = [("glass adjust", .glass, .medium)]
+  adjustVariants += BlurStrength.allCases.map { ("gaussian \($0) adjust", .gaussian, $0) }
+  adjustVariants.append(("solid adjust", .solid, .medium))
+  for (label, style, strength) in adjustVariants {
+    for size in [48.0, 64.0] {
+      scene.size = size
+      scene.needsDisplay = true
+      let height = (size * 1.6).rounded()
+      let f = window.frame
+      let area = Rect(appKit: NSRect(x: f.minX + 10, y: f.midY - height / 2, width: f.width - 20, height: height))
+      let panel = BlurPanel()
+      panel.cover(area, style: style, strength: strength)
+      panel.level = .floating
+      panel.orderFrontRegardless()
+      panel.setAdjusting(true)
+      waitUntil(1.0) { panel.adjustProgress == 1 }
+      spin(0.25)
+      var p: [UnsafeRawPointer?] = [panel.windowNumber, window.windowNumber].map { UnsafeRawPointer(bitPattern: UInt($0)) }
+      let image = CGImage(
+        windowListFromArrayScreenBounds: CGRect(x: area.x, y: area.y, width: area.width, height: area.height),
+        windowArray: CFArrayCreate(nil, &p, 2, nil)!, imageOption: [.bestResolution])!
+      panel.orderOut(nil)
+      let text = read(image)
+      let name = "\(label), \(Int(size)) pt"
+      if !text.isEmpty { readable += 1 }
+      print(name.padding(toLength: 32, withPad: " ", startingAt: 0), text.isEmpty ? "-" : "READS: \(text)")
+      rows.append((name, image))
+    }
+  }
+
+  // Render hover toolbar + style popover over bright and dark scenes for visual QA.
+  let scenesOut = URL(fileURLWithPath: args[1]).deletingLastPathComponent().appendingPathComponent("toolbar-scenes.png").path
+  captureToolbarScenes(to: scenesOut, visible: visible)
+
   let scale = 1200 / width
   let heights: [Double] = rows.map { Double($0.1.height) / 2 * scale }
   let total: Double = heights.reduce(0, +) + 16 * Double(rows.count)
@@ -142,5 +178,88 @@ func read(_ image: CGImage) -> String {
   try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[1]))
   print(readable == 0 ? "nothing readable by OCR" : "\(readable) still readable")
   exit(readable == 0 ? 0 : 1)
+}
+
+private final class BackdropView: NSView {
+  var isLight = true
+  override func draw(_ dirtyRect: NSRect) {
+    let gradient =
+      isLight
+      ? NSGradient(
+        starting: NSColor(red: 0.94, green: 0.92, blue: 0.87, alpha: 1), ending: NSColor(red: 0.78, green: 0.88, blue: 0.92, alpha: 1))
+      : NSGradient(
+        starting: NSColor(red: 0.05, green: 0.06, blue: 0.10, alpha: 1), ending: NSColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 1))
+    gradient?.draw(in: bounds, angle: 90)
+  }
+}
+
+@MainActor private func captureToolbarScenes(to path: String, visible: NSRect) {
+  let boxW = 640.0
+  let boxH = 340.0
+  let backdrop = NSPanel(
+    contentRect: NSRect(x: visible.minX + 40, y: visible.minY + 120, width: boxW, height: boxH),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let bgView = BackdropView()
+  backdrop.contentView = bgView
+  backdrop.ignoresMouseEvents = true
+  backdrop.orderFrontRegardless()
+
+  let stageRect = Rect(appKit: backdrop.frame)
+  let barRect = Rect(x: stageRect.x + 40, y: stageRect.maxY - 104, width: stageRect.width - 80, height: 76)
+  let blurPanel = BlurPanel()
+  let toolbar = ToolbarPanel(
+    style: .gaussian,
+    strength: .medium,
+    callbacks: ToolbarPanel.Callbacks(
+      onPeekChange: { _ in }, onAdjust: {}, onClose: {}, onRedraw: {}, onResetDefault: {}, onDone: {},
+      onStyleChange: { _ in }, onStrengthChange: { _ in }, onPopoverVisibilityChange: { _ in }))
+
+  var shots: [(String, CGImage)] = []
+  for (label, isLight, mode, showPopover) in [
+    ("Light scene — Hover + Style Popover", true, ToolbarPanel.Mode.hover, true),
+    ("Dark scene — Hover + Style Popover", false, ToolbarPanel.Mode.hover, true),
+    ("Light scene — Adjust Toolbar", true, ToolbarPanel.Mode.adjust, false),
+    ("Dark scene — Adjust Toolbar", false, ToolbarPanel.Mode.adjust, false),
+  ] {
+    bgView.isLight = isLight
+    bgView.needsDisplay = true
+    blurPanel.cover(barRect, style: .gaussian, strength: .medium)
+    blurPanel.level = .floating
+    blurPanel.orderFrontRegardless()
+    toolbar.show(mode: mode, bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: barRect.midX)
+    spin(0.5)
+    toolbar.triggerStylePopoverForCheck(showPopover)
+    spin(0.5)
+    var ids: [Int] = []
+    if showPopover { ids.append(toolbar.popoverPanel.windowNumber) }
+    ids.append(toolbar.panel.windowNumber)
+    ids.append(blurPanel.windowNumber)
+    ids.append(backdrop.windowNumber)
+    var p: [UnsafeRawPointer?] = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+    let img = CGImage(
+      windowListFromArrayScreenBounds: CGRect(x: stageRect.x, y: stageRect.y, width: stageRect.width, height: stageRect.height),
+      windowArray: CFArrayCreate(nil, &p, ids.count, nil)!, imageOption: [.bestResolution])!
+    shots.append((label, img))
+    toolbar.hide(immediate: true)
+    blurPanel.orderOut(nil)
+  }
+  backdrop.orderOut(nil)
+
+  let outW = 640
+  let rowH = 340 + 20
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: outW, pixelsHigh: rowH * shots.count,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  NSColor.white.setFill()
+  NSRect(x: 0, y: 0, width: outW, height: rep.pixelsHigh).fill()
+  var y = Double(rep.pixelsHigh)
+  for (label, img) in shots {
+    y -= 20
+    (label as NSString).draw(at: NSPoint(x: 8, y: y + 3), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 12)])
+    y -= 340
+    NSImage(cgImage: img, size: .zero).draw(in: NSRect(x: 0, y: y, width: Double(outW), height: 340))
+  }
+  try? rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }
 MainActor.assumeIsolated { run() }

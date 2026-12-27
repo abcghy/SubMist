@@ -26,4 +26,13 @@ public enum BlurStrength: String, Codable, CaseIterable, Sendable {
       }
     return max(16, min(areaHeight * share, 80))
   }
+
+  /// Softened Gaussian radius used while adjusting position so subtitle placement is hinted at,
+  /// yet large CJK subtitles (48–64 pt) remain unreadable.
+  public func adjustRadius(areaHeight: Double) -> Double {
+    let normal = radius(areaHeight: areaHeight)
+    let halved = normal * 0.5
+    let unreadableFloor = max(16, min(areaHeight * 0.26, 80))
+    return min(normal, max(halved, unreadableFloor))
+  }
 }
