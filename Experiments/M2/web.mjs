@@ -1,7 +1,10 @@
 // web.mjs <frames dir> <url> <seconds into the video> [count]: screenshots a real video site in a
 // throwaway headless Chrome (no profile, no sign-in), one per second. Real players draw what a clip
 // download does not have: bullet comments, watermarks, and the page around a windowed video.
-// A page that asks for a sign-in or a captcha is left alone; pick another source.
+// Nothing is saved, and the message is fixed (no title or address), unless the page loads without an
+// HTTP error and its player shows a picture of a video long enough for the requested time. A sign-in
+// prompt drawn over a playing video is not detected, so look at the sheets before annotating; such a
+// page is left alone, not worked around: pick another source.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,18 +38,33 @@ try {
   await send("Page.navigate", { url });
   await sleep(9000);
   const state = await run(`(async () => {
+    const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
     const v = document.querySelector('video') ?? document.querySelector('bwp-video');
-    if (!v) return 'no video: ' + document.title;
-    v.muted = true; await v.play().catch(() => {}); v.currentTime = ${Number(at)};
+    if (!(status >= 200 && status < 400) || !v) return null;
+    const drawn = () => v.readyState >= 2 && v.videoWidth > 0;
+    // Not awaited: on a player without a source the promise never settles.
+    v.muted = true; v.play().catch(() => {});
+    // Also asked before seeking: headless YouTube then buffers for good, still showing the old frame.
+    const before = drawn();
+    v.currentTime = ${Number(at)};
     await new Promise(r => setTimeout(r, 4000));
-    return JSON.stringify({ t: v.currentTime, paused: v.paused, width: v.videoWidth, height: v.videoHeight, box: v.getBoundingClientRect() });
+    const box = v.getBoundingClientRect();
+    if (!((before || drawn()) && box.width > 0 && box.height > 0)) return null;
+    // Bilibili answers 200 for a missing video and plays a short apology clip, error.mp4, instead.
+    if (!(v.duration > ${Number(at) + Number(count)}) || new URL(v.currentSrc, location.href).pathname.endsWith('/error.mp4')) return null;
+    return JSON.stringify({ t: v.currentTime, paused: v.paused, width: v.videoWidth, height: v.videoHeight, box });
   })()`);
-  console.log(state);
-  mkdirSync(out, { recursive: true });
-  for (let i = 1; i <= Number(count); i++) {
-    const shot = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(out, String(i).padStart(2, "0") + ".png"), Buffer.from(shot.result.data, "base64"));
-    await sleep(850);
+  if (state) {
+    console.log(state);
+    mkdirSync(out, { recursive: true });
+    for (let i = 1; i <= Number(count); i++) {
+      const shot = await send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(out, String(i).padStart(2, "0") + ".png"), Buffer.from(shot.result.data, "base64"));
+      await sleep(850);
+    }
+  } else {
+    console.error("web.mjs: no playable video on the page, nothing saved");
+    process.exitCode = 1;
   }
   ws.close();
 } finally {

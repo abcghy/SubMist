@@ -1,6 +1,8 @@
-// score [--detail config]: tables for README.md, from truth.tsv and what `ocr` found.
+// score [--detail config] [config ...]: runs Vision over every frame and prints the tables for README.md.
+// All configurations take about 25 minutes.
 // score --misses config: every subtitle line that was not located, to check by eye with `sheet --overlay`.
 // score --picks config frames [static] [change]: per video, what the area the rules choose contains.
+// The recognised text belongs to other people's videos and pages: never write or print it.
 import Foundation
 import Lib
 
@@ -8,6 +10,16 @@ let truth = allTruths()
 let byClip = Dictionary(grouping: truth, by: \.clip)
 let args = Array(CommandLine.arguments.dropFirst())
 let detail = args.first == "--detail" ? args[1] : "auto"
+let only = args.dropFirst(args.first == "--detail" ? 2 : 0)
+
+/// Each configuration runs at most once per invocation.
+var cache: [String: [FrameResult]] = [:]
+func results(_ name: String) -> [FrameResult] {
+  if let done = cache[name] { return done }
+  let found = recognizeAll(configuration(named: name))
+  cache[name] = found
+  return found
+}
 
 func lines(_ clip: String, _ frame: Int) -> [Truth] {
   (byClip[clip] ?? []).filter { $0.kind == "sub" && $0.applies(to: frame) }
@@ -90,15 +102,16 @@ if args.first == "--misses" {
 
 // MARK: every configuration
 
-let configs = OCRConfig.all.map(\.name).filter { !results($0).isEmpty }
+let configs = OCRConfig.all.map(\.name).filter { only.isEmpty || only.contains($0) || $0 == detail }
 print("### 各配置\n")
 table(
-  ["配置", "下载的视频帧", "网页截图", "合成帧", "单帧中位耗时 ms", "95 分位 ms"],
+  ["配置", "下载的视频帧", "网页截图", "合成帧", "单帧中位耗时 ms", "95 分位 ms", "整页网页中位 ms"],
   configs.map { name in
     let found = results(name), all = scored(found)
     let ms = found.filter { source($0.clip) == "clip" && $0.width == 1920 }.map(\.milliseconds)
+    let pages = found.filter { $0.clip.hasSuffix("_page") }.map(\.milliseconds)
     return [name] + ["clip", "web", "synth"].map { s in located(all.filter { source($0.clip) == s }) }
-      + [f(quantile(ms, 0.5), 0), f(quantile(ms, 0.95), 0)]
+      + [f(quantile(ms, 0.5), 0), f(quantile(ms, 0.95), 0), f(quantile(pages, 0.5), 0)]
   })
 
 // MARK: one configuration in detail

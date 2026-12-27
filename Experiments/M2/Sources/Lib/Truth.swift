@@ -34,7 +34,7 @@ public func allTruths() -> [Truth] {
   truths("truth.tsv") + truths(samples + "/synth_truth.tsv")
 }
 
-public struct FrameResult: Codable {
+public struct FrameResult {
   public var clip: String
   public var frame: Int
   public var milliseconds: Double
@@ -45,9 +45,4 @@ public struct FrameResult: Codable {
     (self.clip, self.frame, self.milliseconds, self.width, self.height, self.detections) =
       (clip, frame, milliseconds, width, height, detections)
   }
-}
-
-public func results(_ config: String) -> [FrameResult] {
-  guard let data = FileManager.default.contents(atPath: "\(samples)/results/\(config).json") else { return [] }
-  return try! JSONDecoder().decode([FrameResult].self, from: data)
 }

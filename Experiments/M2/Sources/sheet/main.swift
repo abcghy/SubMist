@@ -41,7 +41,7 @@ func canvas(tiles: Int, columns: Int, w: Int, h: Int, gap: Int) -> CGContext {
 if args.first == "--overlay" {
   let config = args[1], out = args[2], picks = args.dropFirst(3)
   let byName = Dictionary(uniqueKeysWithValues: clips().map { ($0.name, $0.frames) })
-  let found = results(config), truth = allTruths()
+  let settings = configuration(named: config), truth = allTruths()
   let (w, h) = (960, 540)
   let c = canvas(tiles: picks.count, columns: 2, w: w, h: h, gap: 6)
   for (i, pick) in picks.enumerated() {
@@ -64,7 +64,7 @@ if args.first == "--overlay" {
         stroke(t.box, CGColor(red: 1, green: 0, blue: 0, alpha: 0.5), 1)
       }
     }
-    for d in found.first(where: { $0.clip == name && $0.frame == frame })?.detections ?? [] {
+    for d in recognize(decoded(path), settings).detections {
       stroke(d.box, CGColor(red: 0, green: 1, blue: 0, alpha: 1), 1)
     }
     label(" \(pick) ", NSPoint(x: r.minX + 4, y: r.maxY - 20), .yellow, size: 14)

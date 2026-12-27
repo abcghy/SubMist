@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A rectangle in fractions of the frame, origin at the top left, y pointing down.
-public struct Box: Codable, Equatable {
+public struct Box: Equatable {
   public var x0, y0, x1, y1: Double
   public init(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) {
     (self.x0, self.y0, self.x1, self.y1) = (x0, y0, x1, y1)
@@ -23,8 +23,9 @@ public struct Box: Codable, Equatable {
   public func expanded(_ dx: Double, _ dy: Double) -> Box { Box(x0 - dx, y0 - dy, x1 + dx, y1 + dy) }
 }
 
-/// One piece of text Vision found in a frame.
-public struct Detection: Codable {
+/// One piece of text Vision found in a frame. Deliberately not Codable: the text is other people's
+/// and is only ever compared in memory.
+public struct Detection {
   public var text: String
   public var box: Box
   public var confidence: Double

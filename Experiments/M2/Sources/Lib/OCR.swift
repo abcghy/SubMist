@@ -44,6 +44,41 @@ public struct OCRConfig {
   ]
 }
 
+public func configuration(named name: String) -> OCRConfig {
+  guard let config = OCRConfig.all.first(where: { $0.name == name }) else { fatalError("no config named \(name)") }
+  return config
+}
+
+/// Decodes into a plain bitmap, so that PNG decoding is not part of the measured time.
+public func decoded(_ path: String) -> CGImage {
+  let image = load(path)!
+  return scaled(image, width: image.width)
+}
+
+/// Runs one configuration over every frame, one at a time so the timings mean something.
+public func recognizeAll(_ config: OCRConfig) -> [FrameResult] {
+  let all = clips()
+  // The first call loads the model. It is printed apart and left out of the results.
+  let first = recognize(decoded(all[0].frames[0]), config).milliseconds
+  var out: [FrameResult] = []
+  let start = Date()
+  for clip in all {
+    for (i, path) in clip.frames.enumerated() {
+      autoreleasepool {
+        let image = decoded(path)
+        let r = recognize(image, config)
+        out.append(
+          FrameResult(
+            clip: clip.name, frame: i + 1, milliseconds: r.milliseconds, width: image.width, height: image.height,
+            detections: r.detections))
+      }
+    }
+  }
+  let summary = String(format: "%.0f s, first call %.0f ms", -start.timeIntervalSinceNow, first)
+  FileHandle.standardError.write(Data("\(config.name) \(out.count) frames \(summary)\n".utf8))
+  return out
+}
+
 /// Runs Vision once. `milliseconds` covers only the request, not decoding or scaling.
 public func recognize(_ image: CGImage, _ config: OCRConfig) -> (detections: [Detection], milliseconds: Double) {
   let input = config.width.map { $0 < image.width || config.enlarge ? scaled(image, width: $0) : image } ?? image
