@@ -71,16 +71,17 @@ jobs:
       - run: swift --version
       - run: swift test --package-path Core
 
-  # Intel machines start within seconds. The Apple silicon ones often take 5 to 15 minutes or never start.
+  # Only machines that have proved reliable. Apple silicon ones often take 5 to 15 minutes to start or never do, and
+  # macos-26-intel needs anything from one minute to more than seven for the same build.
   # Apple silicon and Liquid Glass are compiled here, but only looked at by developers, with macOS/Checks/run.sh.
   app:
-    name: macOS 26 app
+    name: macOS app
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 10
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer # the default there lacks the macOS 26 SDK
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,9 +99,8 @@ jobs:
           pgrep -x SubMist
 
   # Skips xcodebuild, because starting Xcode for the first time takes longer than everything else here.
-  # Not on macOS 26: those machines have no real graphics and need several seconds to enter full screen.
   windows:
-    name: macOS 15 blur windows
+    name: Blur windows
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-15-intel

@@ -59,6 +59,7 @@ scripts/claim.sh 28
 - 通过后由审查者执行 `gh pr merge 编号 --auto --squash`，“All checks” 通过就会自动合并。
 - 又推送了新提交，就要重新审查新增的部分。实现者推送前先用 `gh pr merge 编号 --disable-auto` 关掉自动合并。
 - 只改错别字、链接这类不影响含义的文档，可以不经审查，自己打开自动合并。
+- 检查失败先看日志。如果是云端机器断网、卡死，或者没分到机器，用 `gh run rerun 运行编号 --failed` 重跑，不要改代码或放宽检查来绕过。
 - `main` 有保护，任何人都不能直接推送。不要为了合并去改仓库设置。
 - 合并后删掉自己的工作目录和本地分支：`git worktree remove ../SubMist-28`，再 `git branch -D issue-28`。Orca 建的目录用 `orca worktree rm` 删。
 

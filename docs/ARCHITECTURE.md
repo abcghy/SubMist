@@ -80,4 +80,4 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 
 ## 最低系统版本
 
-macOS 14，因为单帧截图接口 `SCScreenshotManager` 从 14 开始提供。液态玻璃需要 macOS 26，更早的系统使用其他样式。GitHub 提供的 CI 机器目前只有 macOS 15 和 26，macOS 14 靠用户反馈。
+macOS 14，因为单帧截图接口 `SCScreenshotManager` 从 14 开始提供。液态玻璃需要 macOS 26，更早的系统使用其他样式。合并前的检查只在 macOS 15 上跑，macOS 26 可以手动启动“Real players”检查，macOS 14 靠用户反馈。
