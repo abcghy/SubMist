@@ -5,7 +5,7 @@
 # the pictures are other people's work. Needs yt-dlp, ffmpeg, node 22+ and Google Chrome.
 # A video that asks for a sign-in or a captcha is skipped, not worked around.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit
 out=${SUBMIST_SAMPLES:-/tmp/submist-ocr-samples}
 mkdir -p "$out/video" "$out/frames" "$out/backgrounds"
 tab=$(printf '\t')
