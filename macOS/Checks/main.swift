@@ -5,8 +5,13 @@ import SubMistCore
 
 setbuf(stdout, nil)
 @MainActor var failures = 0
+/// Set once there is a blur: prints what the app and the system say at the moment of a failure.
+@MainActor var report: () -> Void = {}
 @MainActor func check(_ ok: Bool, _ what: String, _ detail: String = "") {
-  if !ok { failures += 1 }
+  if !ok {
+    failures += 1
+    report()
+  }
   print(ok ? "ok    " : "FAIL  ", what, detail.isEmpty ? "" : "(\(detail))")
 }
 @MainActor func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
@@ -80,6 +85,11 @@ setbuf(stdout, nil)
   func visibleArea() -> Rect {
     let m = (panel.frame.width - blur.area.resolved(in: player.window!.frame).width) / 2
     return Rect(appKit: panel.frame.insetBy(dx: m, dy: m))
+  }
+  report = {
+    let blurs = manager.blurs.count
+    print("        blurs \(blurs), visible \(panel.isVisible) at \(Rect(appKit: panel.frame)), app running \(blur.isRunning)")
+    print("        player process \(player.process.isRunning), window \(player.window.map { "\($0)" } ?? "none")")
   }
   spin(0.3)
   check(near(visibleArea(), wanted), "the blur is where it was drawn", "\(visibleArea())")
@@ -172,7 +182,11 @@ setbuf(stdout, nil)
   let before = visibleArea()
   blur.isAdjusting = true
   spin(0.3)
-  let handle = blur.adjustPanel!
+  guard let handle = blur.adjustPanel else {
+    check(false, "adjusting shows a frame")
+    player.process.terminate()
+    exit(1)
+  }
   check(handle.isVisible && !handle.ignoresMouseEvents, "adjusting shows a frame that takes the mouse")
   let c = before.appKit
   drag(handle, NSPoint(x: c.midX, y: c.midY), NSPoint(x: c.midX - 40, y: c.midY + 30))
