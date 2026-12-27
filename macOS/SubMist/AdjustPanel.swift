@@ -121,7 +121,7 @@ final class AdjustPanel: NSPanel {
     let text = "\(Int(area.width.rounded())) × \(Int(area.height.rounded()))"
     let size = chipView.configure(text: text)
     let screen = screenRect(containing: pointer)
-    let origin = ToolbarLayout.sizeChipOrigin(pointer: pointer, chipSize: size, screen: screen, offsetX: 18, offsetY: 22)
+    let origin = ToolbarLayout.sizeChipOrigin(pointer: pointer, chipSize: size, screen: screen, offsetX: 14, offsetY: 16)
     chipPanel.setFrame(Rect(x: origin.x, y: origin.y, width: size.width, height: size.height).appKit, display: true)
     if !chipPanel.isVisible { chipPanel.orderFrontRegardless() }
   }
@@ -163,6 +163,7 @@ private final class AdjustView: NSView {
     drag = nil
   }
 
+  override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
   override func accessibilityLabel() -> String? {
     String(localized: "Move or resize blur area, use arrow keys to nudge")
@@ -174,10 +175,19 @@ private final class AdjustView: NSView {
     guard box.width > 0, box.height > 0 else { return }
     let radius = min(BlurPanel.maxCornerRadius, box.height / 2)
 
-    // Nearly transparent interior fill ensures clicks hit the panel instead of falling through to the video.
-    let fillPath = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
-    NSColor.black.withAlphaComponent(0.015).setFill()
-    fillPath.fill()
+    // Fully transparent pixels let clicks fall through to the video. Fill the interior AND the outer
+    // clickable reach (edges ±10 pt, corners ±14 pt) so handle hits outside the border always land on this panel.
+    NSColor.black.withAlphaComponent(0.02).setFill()
+    NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+    box.insetBy(dx: 0, dy: -AdjustPanel.edgeReach).fill()
+    box.insetBy(dx: -AdjustPanel.edgeReach, dy: 0).fill()
+    let cornerSize = AdjustPanel.cornerReach * 2
+    for pt in [
+      NSPoint(x: box.minX, y: box.minY), NSPoint(x: box.maxX, y: box.minY),
+      NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY),
+    ] {
+      NSRect(x: pt.x - AdjustPanel.cornerReach, y: pt.y - AdjustPanel.cornerReach, width: cornerSize, height: cornerSize).fill()
+    }
 
     // Outer 0.5 pt dark hairline + 1.5 pt white border + subtle inner 0.5 pt dark hairline for contrast on any scene.
     let outerDark = NSBezierPath(roundedRect: box.insetBy(dx: -1.0, dy: -1.0), xRadius: radius + 1.0, yRadius: radius + 1.0)

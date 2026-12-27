@@ -201,9 +201,31 @@ setbuf(stdout, nil)
     near(visibleArea(), Rect(x: before.x - 40, y: before.y - 30, width: before.width - 100, height: before.height + 20)),
     "dragging a corner resizes it")
 
-  // Adjust toolbar, keyboard nudging, center snapping, rubber-band bounce-back, default reset, and click-outside done
+  // Adjust toolbar, outer handle hit-testing, accessibility, keyboard nudging, center snapping, rubber-band bounce-back, default reset, and click-outside done
+  func hitWindow(corePoint p: Point) -> Int {
+    let pt = Rect(x: p.x, y: p.y, width: 0, height: 0).appKit.origin
+    return NSWindow.windowNumber(at: pt, belowWindowWithWindowNumber: 0)
+  }
   check(blur.toolbarPanel.isVisible, "adjusting shows the adjust toolbar")
+  check(handle.contentView?.isAccessibilityElement() == true, "adjust view is exposed as an accessibility element")
   check(wait(0.8) { panel.adjustProgress == 1 } != nil, "entering adjust softens the blur")
+  spin(0.5)
+  let adjArea = visibleArea()
+  let topCenterHit = hitWindow(corePoint: Point(x: adjArea.midX, y: adjArea.y - 8))
+  let bottomOuterHit = hitWindow(corePoint: Point(x: adjArea.midX, y: adjArea.maxY + 8))
+  let leftOuterHit = hitWindow(corePoint: Point(x: adjArea.x - 8, y: adjArea.midY))
+  let rightOuterHit = hitWindow(corePoint: Point(x: adjArea.maxX + 8, y: adjArea.midY))
+  let topLeftCornerHit = hitWindow(corePoint: Point(x: adjArea.x - 11, y: adjArea.y - 11))
+  let bottomRightCornerHit = hitWindow(corePoint: Point(x: adjArea.maxX + 11, y: adjArea.maxY + 11))
+  check(
+    topCenterHit == handle.windowNumber && bottomOuterHit == handle.windowNumber && leftOuterHit == handle.windowNumber
+      && rightOuterHit == handle.windowNumber,
+    "adjust outer edge reach (including top-center handle under toolbar) lands on adjust panel",
+    "got \(topCenterHit), \(bottomOuterHit), \(leftOuterHit), \(rightOuterHit) vs handle \(handle.windowNumber)")
+  check(
+    topLeftCornerHit == handle.windowNumber && bottomRightCornerHit == handle.windowNumber,
+    "adjust outer corner reach lands on adjust panel",
+    "got \(topLeftCornerHit), \(bottomRightCornerHit) vs handle \(handle.windowNumber)")
   let beforeNudge = visibleArea()
   func sendArrow(_ keyCode: UInt16, shift: Bool = false) {
     let e = NSEvent.keyEvent(
@@ -253,7 +275,7 @@ setbuf(stdout, nil)
   blur.advanceHover(to: t0 + 0.20)
   check(blur.hoverMachine.phase == .hint && !blur.toolbarPanel.isVisible, "hovering 0.18 s triggers border hint without toolbar")
   blur.advanceHover(to: t0 + 0.42)
-  spin(0.15)
+  spin(0.55)
   check(
     blur.hoverMachine.phase.isVisible && blur.toolbarPanel.isVisible && blur.toolbarPanel.panel.isVisible,
     "hovering 0.40 s shows the hover toolbar")
@@ -261,20 +283,96 @@ setbuf(stdout, nil)
     !blur.toolbarPanel.panel.isKeyWindow && !panel.isKeyWindow,
     "hover toolbar never steals keyboard focus from the player")
 
-  // Style popover opens without taking focus and stays synced with BlurManager.
+  // WindowServer hit-testing: buttons land on toolbar, surrounding transparent margins and group gaps pass through to player.
+  let playerWindowID = player.window!.id
+  if let tb = blur.toolbarPanel.visibleToolbarFrame, let peekRect = blur.toolbarPanel.peekButtonFrame,
+    let group1 = blur.toolbarPanel.firstGroupFrame
+  {
+    let hitPeekBtn = hitWindow(corePoint: Point(x: peekRect.midX, y: peekRect.midY))
+    let hitAbove = hitWindow(corePoint: Point(x: tb.midX, y: tb.y - 12))
+    let hitLeft = hitWindow(corePoint: Point(x: tb.x - 8, y: tb.midY))
+    let hitRight = hitWindow(corePoint: Point(x: tb.maxX + 8, y: tb.midY))
+    let hitBelowBarTop = hitWindow(corePoint: Point(x: tb.midX, y: hoverArea.y + 4))
+    let hitGroupGap = hitWindow(corePoint: Point(x: group1.maxX + 4, y: tb.midY))
+    check(
+      hitPeekBtn == blur.toolbarPanel.panel.windowNumber,
+      "clicking a toolbar button lands on the toolbar panel",
+      "got \(hitPeekBtn) vs toolbar \(blur.toolbarPanel.panel.windowNumber)")
+    check(
+      hitAbove == playerWindowID && hitLeft == playerWindowID && hitRight == playerWindowID && hitBelowBarTop == playerWindowID
+        && hitGroupGap == playerWindowID,
+      "transparent areas and gaps around the toolbar pass clicks through to the player",
+      "got above:\(hitAbove) left:\(hitLeft) right:\(hitRight) barTop:\(hitBelowBarTop) gap:\(hitGroupGap) vs player \(playerWindowID)")
+  } else {
+    check(false, "toolbar and peek button reported screen frames")
+  }
+
+  // Style popover opens without taking focus, captures interior hits, and lets exterior margins pass through.
   blur.toolbarPanel.triggerStylePopoverForCheck(true)
-  spin(0.15)
+  spin(0.45)
   check(
     blur.toolbarPanel.isStylePopoverOpen && blur.toolbarPanel.popoverPanel.isVisible && !blur.toolbarPanel.popoverPanel.isKeyWindow,
     "style popover opens without taking focus")
+  if let pop = blur.toolbarPanel.visiblePopoverFrame {
+    let hitPopIn = hitWindow(corePoint: Point(x: pop.midX, y: pop.midY))
+    let hitPopOut = hitWindow(corePoint: Point(x: pop.x - 10, y: pop.midY))
+    check(
+      hitPopIn == blur.toolbarPanel.popoverPanel.windowNumber && hitPopOut == playerWindowID,
+      "style popover receives interior clicks and passes exterior transparent pixels through",
+      "in:\(hitPopIn) out:\(hitPopOut) popover:\(blur.toolbarPanel.popoverPanel.windowNumber) player:\(playerWindowID)")
+  } else {
+    check(false, "style popover reported screen frame")
+  }
   blur.toolbarPanel.triggerStylePopoverForCheck(false)
+  spin(0.35)
+
+  // Real Hold-to-Peek button press works with 1 blur, with 2 active blurs, and when the second blur is hidden.
+  func pressAndReleasePeekButton(_ label: String) {
+    // Ensure toolbar is freshly shown (move outside & re-enter if idle-parked on slower machines).
+    if !blur.toolbarPanel.isVisible {
+      let now = ProcessInfo.processInfo.systemUptime
+      blur.handlePointerMoved(Point(x: hoverArea.x - 50, y: hoverArea.y - 50), now: now)
+      blur.handlePointerMoved(hoverPt, now: now + 0.01)
+      blur.advanceHover(to: now + 0.43)
+      spin(0.45)
+    }
+    guard let peekRect = blur.toolbarPanel.peekButtonFrame else {
+      check(false, "peek button frame available (\(label))")
+      return
+    }
+    let pt = Rect(x: peekRect.midX, y: peekRect.midY, width: 0, height: 0).appKit.origin
+    mouse(.leftMouseDown, blur.toolbarPanel.panel, pt)
+    spin(0.05)
+    check(manager.isPeeking && wait(0.8) { panel.peekVisibility == 0 } != nil, "holding peek button opens blur (\(label))")
+    mouse(.leftMouseUp, blur.toolbarPanel.panel, pt)
+    spin(0.05)
+    check(!manager.isPeeking && wait(1.0) { panel.peekVisibility == 1 } != nil, "releasing peek button closes blur (\(label))")
+  }
+  pressAndReleasePeekButton("single blur")
+
+  let secondStand = Stand(screen.minX + 60, 160, 500, 340, "second")
+  let secondFrame = secondStand.window!.frame
+  manager.add(Rect(x: secondFrame.x + 60, y: secondFrame.y + 240, width: 380, height: 60))
+  spin(0.25)
+  check(manager.blurs.count == 2, "second app blur is added for multi-blur peek check")
+  pressAndReleasePeekButton("two active blurs")
+  if let secondBlur = manager.blurs.first(where: { $0 !== blur }) {
+    secondBlur.isShown = false
+    spin(0.2)
+    pressAndReleasePeekButton("second blur closed")
+    manager.remove(secondBlur)
+  }
+  secondStand.process.terminate()
+  player.send("front")
   spin(0.3)
 
-  // Toolbar peek uses shared BlurManager state via .toolbar source.
-  manager.beginPeek(source: .toolbar)
-  check(manager.isPeeking && wait(0.8) { panel.peekVisibility == 0 } != nil, "toolbar peek opens blur via shared BlurManager state")
-  manager.endPeek(source: .toolbar)
-  check(!manager.isPeeking && wait(1.0) { panel.peekVisibility == 1 } != nil, "releasing toolbar peek closes blur")
+  // Keep toolbar open before testing blocked-by-window suppression.
+  if !blur.toolbarPanel.isVisible {
+    let now = ProcessInfo.processInfo.systemUptime
+    blur.handlePointerMoved(hoverPt, now: now)
+    blur.advanceHover(to: now + 0.42)
+    spin(0.3)
+  }
 
   // When another window covers the player's blur bar, the toolbar hides and will not appear on hover.
   let blocker = Stand(screen.maxX - 850, 120, 760, 460, "blocker")
