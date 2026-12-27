@@ -3,6 +3,7 @@ public enum HotKeyAction: String, Codable, CaseIterable, Hashable, Sendable {
   case toggleBlur
   case peek
   case drawArea
+  case detectSubtitles
 }
 
 /// Platform-independent keyboard modifier flags for global shortcuts.
@@ -74,7 +75,7 @@ public struct HotKey: Codable, Hashable, Sendable {
   public func isValid(for action: HotKeyAction) -> Bool {
     let hasPrimaryModifier = !modifiers.intersection([.command, .option, .control]).isEmpty
     switch action {
-    case .toggleBlur, .drawArea:
+    case .toggleBlur, .drawArea, .detectSubtitles:
       return hasPrimaryModifier || Self.functionKeyCodes.contains(keyCode)
     case .peek:
       return hasPrimaryModifier
@@ -87,29 +88,34 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
   public var toggleBlur: HotKey?
   public var peek: HotKey?
   public var drawArea: HotKey?
+  public var detectSubtitles: HotKey?
 
   /// Defaults chosen to avoid macOS and common video player shortcuts, and to be comfortable to press and hold with one hand:
   /// - Toggle blur: ⌥⇧B (virtual key code 11 = ANSI B)
   /// - Hold to peek: ⌥⇧Space (virtual key code 49 = Space)
   /// - Draw area to blur: ⌥⇧D (virtual key code 2 = ANSI D)
+  /// - Detect subtitles: ⌥⇧S (virtual key code 1 = ANSI S)
   public static let standard = HotKeyBindings(
     toggleBlur: HotKey(keyCode: 11, modifiers: [.option, .shift]),
     peek: HotKey(keyCode: 49, modifiers: [.option, .shift]),
-    drawArea: HotKey(keyCode: 2, modifiers: [.option, .shift])
+    drawArea: HotKey(keyCode: 2, modifiers: [.option, .shift]),
+    detectSubtitles: HotKey(keyCode: 1, modifiers: [.option, .shift])
   )
 
   public init(
     toggleBlur: HotKey? = Self.standard.toggleBlur,
     peek: HotKey? = Self.standard.peek,
-    drawArea: HotKey? = Self.standard.drawArea
+    drawArea: HotKey? = Self.standard.drawArea,
+    detectSubtitles: HotKey? = Self.standard.detectSubtitles
   ) {
     self.toggleBlur = toggleBlur
     self.peek = peek
     self.drawArea = drawArea
+    self.detectSubtitles = detectSubtitles
   }
 
   private enum CodingKeys: String, CodingKey {
-    case toggleBlur, peek, drawArea
+    case toggleBlur, peek, drawArea, detectSubtitles
   }
 
   public init(from decoder: Decoder) throws {
@@ -123,6 +129,14 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
       let fallback = Self.standard.drawArea
       drawArea = (fallback != nil && fallback != toggleBlur && fallback != peek) ? fallback : nil
     }
+    if container.contains(.detectSubtitles) {
+      detectSubtitles = try container.decodeIfPresent(HotKey.self, forKey: .detectSubtitles)
+    } else {
+      // Legacy preferences written before detectSubtitles existed inherit the default unless it conflicts.
+      let fallback = Self.standard.detectSubtitles
+      detectSubtitles =
+        (fallback != nil && fallback != toggleBlur && fallback != peek && fallback != drawArea) ? fallback : nil
+    }
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -130,6 +144,7 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
     try container.encode(toggleBlur, forKey: .toggleBlur)
     try container.encode(peek, forKey: .peek)
     try container.encode(drawArea, forKey: .drawArea)
+    try container.encode(detectSubtitles, forKey: .detectSubtitles)
   }
 
   public subscript(action: HotKeyAction) -> HotKey? {
@@ -138,6 +153,7 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
       case .toggleBlur: toggleBlur
       case .peek: peek
       case .drawArea: drawArea
+      case .detectSubtitles: detectSubtitles
       }
     }
     set {
@@ -145,6 +161,7 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
       case .toggleBlur: toggleBlur = newValue
       case .peek: peek = newValue
       case .drawArea: drawArea = newValue
+      case .detectSubtitles: detectSubtitles = newValue
       }
     }
   }

@@ -12,10 +12,12 @@ import Testing
   #expect(HotKey(keyCode: 11, modifiers: [.option, .shift]).isValid(for: .toggleBlur))
   #expect(HotKey(keyCode: 49, modifiers: [.command]).isValid(for: .peek))
   #expect(HotKey(keyCode: 2, modifiers: [.option, .shift]).isValid(for: .drawArea))
+  #expect(HotKey(keyCode: 1, modifiers: [.option, .shift]).isValid(for: .detectSubtitles))
   // Bare function keys are allowed for one-shot actions, but not for hold-to-peek which needs a modifier for release checks.
   #expect(HotKey(keyCode: 122, modifiers: []).isValid(for: .toggleBlur))  // F1
   #expect(HotKey(keyCode: 64, modifiers: []).isValid(for: .toggleBlur))  // F17
   #expect(HotKey(keyCode: 122, modifiers: []).isValid(for: .drawArea))  // F1
+  #expect(HotKey(keyCode: 122, modifiers: []).isValid(for: .detectSubtitles))  // F1
   #expect(!HotKey(keyCode: 122, modifiers: []).isValid(for: .peek))
   #expect(!HotKey(keyCode: 64, modifiers: []).isValid(for: .peek))
   #expect(HotKey(keyCode: 64, modifiers: [.option]).isValid(for: .peek))
@@ -24,6 +26,8 @@ import Testing
   #expect(!HotKey(keyCode: 11, modifiers: [.shift]).isValid(for: .toggleBlur))
   #expect(!HotKey(keyCode: 2, modifiers: []).isValid(for: .drawArea))
   #expect(!HotKey(keyCode: 2, modifiers: [.shift]).isValid(for: .drawArea))
+  #expect(!HotKey(keyCode: 1, modifiers: []).isValid(for: .detectSubtitles))
+  #expect(!HotKey(keyCode: 1, modifiers: [.shift]).isValid(for: .detectSubtitles))
   #expect(!HotKey(keyCode: 49, modifiers: [.shift]).isValid(for: .peek))
 }
 
@@ -32,13 +36,16 @@ import Testing
   let toggle = bindings.toggleBlur
   let peek = bindings.peek
   let drawArea = bindings.drawArea
+  let detect = bindings.detectSubtitles
   #expect(toggle != nil && toggle!.isValid(for: .toggleBlur))
   #expect(peek != nil && peek!.isValid(for: .peek))
   #expect(drawArea != nil && drawArea!.isValid(for: .drawArea))
-  #expect(Set([toggle!, peek!, drawArea!]).count == 3)
+  #expect(detect != nil && detect!.isValid(for: .detectSubtitles))
+  #expect(Set([toggle!, peek!, drawArea!, detect!]).count == 4)
   #expect(bindings.conflictingAction(for: toggle!, excluding: .toggleBlur) == nil)
   #expect(bindings.conflictingAction(for: peek!, excluding: .peek) == nil)
   #expect(bindings.conflictingAction(for: drawArea!, excluding: .drawArea) == nil)
+  #expect(bindings.conflictingAction(for: detect!, excluding: .detectSubtitles) == nil)
 }
 
 @Test func bindingsPreserveExistingShortcutsOnDuplicateAndRoundTripCodable() throws {
@@ -70,15 +77,25 @@ import Testing
   #expect(decoded == bindings)
 }
 
-@Test func legacyBindingsWithoutDrawAreaInheritDefaultUnlessConflicting() throws {
+@Test func legacyBindingsWithoutNewActionsInheritDefaultsUnlessConflicting() throws {
   let legacy = Data(#"{"toggleBlur":{"keyCode":11,"modifiers":10},"peek":{"keyCode":49,"modifiers":10}}"#.utf8)
   let decoded = try JSONDecoder().decode(HotKeyBindings.self, from: legacy)
   #expect(decoded.drawArea == HotKeyBindings.standard.drawArea)
+  #expect(decoded.detectSubtitles == HotKeyBindings.standard.detectSubtitles)
 
-  // If the user previously assigned ⌥⇧D (keyCode 2, modifiers 10) to toggleBlur, drawArea stays nil instead of duplicating.
-  let conflictingLegacy = Data(#"{"toggleBlur":{"keyCode":2,"modifiers":10},"peek":{"keyCode":49,"modifiers":10}}"#.utf8)
+  // If the user previously assigned ⌥⇧D (keyCode 2) to toggleBlur and ⌥⇧S (keyCode 1) to peek,
+  // both new actions stay nil instead of duplicating.
+  let conflictingLegacy = Data(
+    #"{"toggleBlur":{"keyCode":2,"modifiers":10},"peek":{"keyCode":1,"modifiers":10}}"#.utf8)
   let decodedConflicting = try JSONDecoder().decode(HotKeyBindings.self, from: conflictingLegacy)
   #expect(decodedConflicting.drawArea == nil)
+  #expect(decodedConflicting.detectSubtitles == nil)
+
+  // Preferences written with drawArea but before detectSubtitles inherit ⌥⇧S unless drawArea uses it.
+  let v2Legacy = Data(
+    #"{"toggleBlur":{"keyCode":11,"modifiers":10},"peek":{"keyCode":49,"modifiers":10},"drawArea":{"keyCode":1,"modifiers":10}}"#.utf8)
+  let decodedV2 = try JSONDecoder().decode(HotKeyBindings.self, from: v2Legacy)
+  #expect(decodedV2.detectSubtitles == nil)
 }
 
 @Test func rejectsReservedCommonCommandShortcuts() {

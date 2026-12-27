@@ -65,6 +65,7 @@ private struct BlurMenu: View {
   }
 
   var body: some View {
+    Button(preferences.localized("Detect Subtitles")) { manager.detectSubtitles() }
     Button(preferences.localized("Draw Area to Blur…")) { manager.drawArea() }
     Toggle(preferences.localized("Show Blur"), isOn: showBlurBinding)
       .disabled(manager.blurs.isEmpty)
@@ -116,6 +117,7 @@ private struct AppBlurMenu: View {
         set: { manager.setAdjusting($0, for: blur) }
       )
     )
+    Button(preferences.localized("Rescan Subtitles")) { manager.detectSubtitles(for: blur) }
     Divider()
     AppStylePickers(style: $blur.style, strength: $blur.strength, preferences: preferences)
     Divider()

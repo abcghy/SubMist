@@ -13,6 +13,7 @@ final class HotKeys {
   var onToggleBlur: () -> Void
   var onPeekChange: (Bool) -> Void
   var onDrawArea: () -> Void
+  var onDetectSubtitles: () -> Void
 
   private nonisolated(unsafe) var handlerRef: EventHandlerRef?
   private nonisolated(unsafe) var registeredRefs: [HotKeyAction: EventHotKeyRef] = [:]
@@ -27,11 +28,13 @@ final class HotKeys {
   init(
     onToggleBlur: @escaping () -> Void,
     onPeekChange: @escaping (Bool) -> Void,
-    onDrawArea: @escaping () -> Void = {}
+    onDrawArea: @escaping () -> Void = {},
+    onDetectSubtitles: @escaping () -> Void = {}
   ) {
     self.onToggleBlur = onToggleBlur
     self.onPeekChange = onPeekChange
     self.onDrawArea = onDrawArea
+    self.onDetectSubtitles = onDetectSubtitles
     installEventHandler()
     observeWorkspace()
   }
@@ -211,6 +214,7 @@ final class HotKeys {
     case .toggleBlur: String(localized: "Show / Hide Blur", table: table, bundle: bundle, locale: locale)
     case .peek: String(localized: "Hold to Peek", table: table, bundle: bundle, locale: locale)
     case .drawArea: String(localized: "Draw Area to Blur", table: table, bundle: bundle, locale: locale)
+    case .detectSubtitles: String(localized: "Detect Subtitles", table: table, bundle: bundle, locale: locale)
     }
   }
 
@@ -222,7 +226,7 @@ final class HotKeys {
     switch issue.kind {
     case .invalid:
       switch issue.action {
-      case .toggleBlur, .drawArea:
+      case .toggleBlur, .drawArea, .detectSubtitles:
         return String(
           localized: "\(action) (\(shortcut)) needs Command, Option, or Control, or a function key.",
           table: table, bundle: bundle, locale: locale)
@@ -298,6 +302,8 @@ final class HotKeys {
       onToggleBlur()
     case (.drawArea, kEventHotKeyPressed):
       onDrawArea()
+    case (.detectSubtitles, kEventHotKeyPressed):
+      onDetectSubtitles()
     case (.peek, kEventHotKeyPressed):
       guard !isPeekKeyHeld else { return noErr }
       isPeekKeyHeld = true
