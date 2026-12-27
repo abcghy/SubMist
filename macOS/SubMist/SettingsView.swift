@@ -155,7 +155,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
   private let manager: BlurManager
   private let preferences: AppPreferences
   private let settingsState = SettingsWindowState()
-  private var settingsWindow: NSWindow?
+  private(set) var settingsWindow: NSWindow?
   private var onboardingWindow: NSWindow?
 
   init(manager: BlurManager, preferences: AppPreferences) {
@@ -757,11 +757,20 @@ private struct AppsSettingsTab: View {
   let onDrawArea: () -> Void
 
   var body: some View {
-    if manager.profileFileError {
-      Text(preferences.localized("App settings could not be saved. Changes are temporary."))
-        .foregroundStyle(.secondary).padding()
-    }
+    // Keep a single root view so TabView never splits conditional banners into extra tabs.
     Form {
+      if manager.profileFileError {
+        Section {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+              .accessibilityHidden(true)
+            Text(preferences.localized("App settings could not be saved. Changes are temporary."))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
       Section {
         Toggle(preferences.localized("Remember blur by website"), isOn: $manager.rememberWebsites)
         if manager.rememberWebsites {
