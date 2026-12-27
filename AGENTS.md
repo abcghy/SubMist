@@ -58,6 +58,7 @@ gh workflow run players.yml --ref 分支名   # 在云端用真实的 Safari、Q
 - `NSVisualEffectView` 在视频上接近纯灰，不要用。
 - 用 `CGWindowListCreateImageFromArray` 截图时，画面按传入的顺序合成，不能证明真实层级，要看窗口列表。
 - GitHub 上苹果芯片的 macOS 机器经常排不上队，所以 CI 只用 Intel 的，苹果芯片版本只编译不运行。
+- Vision 的语言列表里中文排第一时，日文整行认不出，连框都没有。要开自动检测语言。快速模式不支持中文和日文。
 
 ## Code Review Rules
 

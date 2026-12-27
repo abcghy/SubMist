@@ -1,0 +1,272 @@
+# Ground truth for score, annotated by eye on 3x4 contact sheets (`sheet`), then checked with overlays.
+# No subtitle text is stored: the videos are other people's work.
+# Columns: clip, frames (1-based, "all" for every frame), kind, x0, y0, x1, y1 (percent of the frame,
+# origin top left), language of a subtitle line.
+# kind sub = a line of speech burned into the picture, the thing to blur. Everything else is a
+# distractor: logo, watermark, title (headline, name tag, label, slide), ticker, scene (text filmed
+# with the picture), art (lyrics drawn into the artwork), danmaku, ui (player controls), page (web
+# page around the video).
+pts_news	1-2	title	4	82.5	88	92
+pts_news	3-7	title	4	82.5	88	92
+pts_news	1-7	title	7	75	35	80
+pts_news	1-12	logo	90	82	96.5	93
+pts_news	1-12	logo	5.5	4.5	15	19
+pts_news	1-2	scene	36	23	56	36
+pts_news	7-9	scene	78	2	93	13
+pts_news	8-12	title	40	80	52	85.5
+pts_news	10-12	title	50	34	82	54
+pts_news	10-12	scene	16	15	48	29
+pts_news	10-12	scene	16	48	32	60
+pts_news	10-12	scene	46	46	49	58
+pts_news	8-9	sub	16.7	86.5	73.9	93.1	zh-Hant
+pts_news	10-12	sub	16.7	87	73.9	93	zh-Hant
+cctv_news	1-4	title	17.5	86	78	93
+cctv_news	12	title	62	85.5	94	93
+cctv_news	all	logo	6	7.5	19	17
+cctv_news	all	logo	80	9	95	15
+cctv_news	all	logo	5.5	81	17	93
+cctv_news	all	scene	30	0	100	75
+tvbs_news	all	title	25	80	96	90
+tvbs_news	all	title	25	75	45	80.5
+tvbs_news	all	title	12	75	21	80.5
+tvbs_news	all	logo	4	81.5	23	96
+tvbs_news	all	ticker	32	90	87	96.5
+tvbs_news	all	logo	74	5	97	11.5
+tvbs_news	all	title	83.5	76.5	99	80.5
+tvbs_news	all	scene	0	0	100	75
+laogao	1	sub	20.5	82	79	90	zh-Hant
+laogao	2-3	sub	35	82	65	90	zh-Hant
+laogao	4-6	sub	27	82	73	89	zh-Hant
+laogao	7-8	sub	35	82	65	89.5	zh-Hant
+laogao	9-10	sub	31	82	69	89.5	zh-Hant
+laogao	11-12	sub	16	82	84	89.5	zh-Hant
+fnn_news	all	title	57	1	99	17.5
+fnn_news	all	logo	94	95	100	100
+fnn_news	1-5	title	9.5	71.5	26	79.5
+fnn_news	10-12	title	5.5	25	14	31
+fnn_news	1-9	scene	0	25	100	70
+fnn_news	10-12	scene	0	0	50	40
+fnn_news	1-5	sub	22	81	78	89	ja
+fnn_news	1-5	sub	22	89.5	64.5	98	ja
+fnn_news	6	sub	20	89.5	80	97	ja
+fnn_news	7-9	sub	20	89	80	97.5	ja
+fnn_street	1	title	16	71.5	35	78.5
+fnn_street	1	title	52	0.5	98	17.5
+fnn_street	1	scene	28	38	76	78
+fnn_street	1	sub	16	80.5	84	87.5	ja
+fnn_street	1	sub	16	88.5	46	95.5	ja
+fnn_street	2-12	title	20	75.5	60	82.5
+fnn_street	2-12	title	20	83.5	80	94
+fnn_street	all	logo	2	1	9	13
+fnn_street	all	logo	94	95	100	100
+nhk_world	all	title	12	89.5	48	95.5
+nhk_world	all	logo	9	4.5	22	12
+nhk_world	all	scene	0	0	100	88
+japanology	all	logo	9	4.5	22	11
+japanology	all	watermark	5.5	11	21	16
+japanology	11-12	scene	30	20	70	90
+biden_bi	all	watermark	67	87.5	97.5	97.5
+biden_bi	1-3	sub	17.5	69.5	82.5	74.5	zh-Hans
+biden_bi	1-3	sub	8.5	76	91	81.5	en
+biden_bi	4-7	sub	26	69	74	75	zh-Hans
+biden_bi	4-7	sub	20	76	80	81	en
+biden_bi	8-10	sub	31.5	69.5	68.5	75	zh-Hans
+biden_bi	8-10	sub	23.5	76	76.5	81	en
+biden_bi	11-12	sub	34.7	69.5	65.3	75	zh-Hans
+biden_bi	11-12	sub	23.8	76	76.2	81	en
+jensen_bi	1-2	sub	5.5	69	90	75.5	en
+jensen_bi	1-2	sub	15	85.5	82	93	zh-Hant
+jensen_bi	3-5	sub	2.5	67.5	96	74.5	en
+jensen_bi	3-5	sub	13	85	85	93	zh-Hant
+jensen_bi	6-9	sub	5.6	69	90	75.5	en
+jensen_bi	6-9	sub	20	85.5	78	93	zh-Hant
+jensen_bi	10	sub	5.6	69	52	75.5	en
+jensen_bi	10	sub	31.5	85.5	66	93	zh-Hant
+jensen_bi	12	sub	5.6	69	85	75.5	en
+jensen_bi	12	sub	24.7	85.5	73	93	zh-Hant
+movie_en	1,2,9-12	scene	5	12	42	45
+movie_en	2	sub	48	78	52	81.5	zh-Hans
+movie_en	2	sub	48.3	81.5	51.7	85	en
+movie_en	4	sub	40	78	60	81.5	zh-Hans
+movie_en	4	sub	41	81.5	59	85	en
+movie_en	6	sub	46	78	54	81.5	zh-Hans
+movie_en	6	sub	41	81.5	59	85	en
+movie_en	10	sub	44.7	78	55	81.5	zh-Hans
+movie_en	10	sub	40	81.7	60	85	en
+musical_bi	1	sub	44.7	89.7	55	95	zh-Hans
+musical_bi	1	sub	44	96	56	99.5	en
+musical_bi	3-6	sub	24.5	90	75	95	zh-Hans
+musical_bi	3-6	sub	29.4	96	70.6	99.5	en
+musical_bi	7-9	sub	31	90	66	95	zh-Hans
+musical_bi	7-9	sub	31	95.5	69	99.5	en
+musical_bi	10-11	sub	32.5	90	67.5	95	zh-Hans
+musical_bi	10-11	sub	34	95.5	66	99.5	en
+musical_bi	12	sub	34	90	66	95	zh-Hans
+musical_bi	12	sub	36	95.5	64	99.5	en
+sitcom_bi	all	logo	85.5	86	96	95.5
+sitcom_bi	all	scene	0	0	100	60
+sitcom_bi	1	sub	33.5	88	66.5	93.5	zh-Hans
+sitcom_bi	1	sub	38	94.5	62	99	en
+sitcom_bi	2-3	sub	40	88	60	93.5	zh-Hans
+sitcom_bi	2-3	sub	41	94.5	59	99	en
+sitcom_bi	4-5	sub	18	88	82	93.5	zh-Hans
+sitcom_bi	4-5	sub	28	95	72	99	en
+sitcom_bi	6-8	sub	14.4	88	85.6	93.5	zh-Hans
+sitcom_bi	6-8	sub	20.5	95	79	99	en
+sitcom_bi	12	sub	38	88	62	93.5	zh-Hans
+sitcom_bi	12	sub	38	95	62	99	en
+friends_bi	5-12	scene	28	0	93	36
+friends_bi	1	sub	33	83	67	87	en
+friends_bi	1	sub	32	88	68	94	zh-Hant
+friends_bi	2	sub	31	83	69	87	en
+friends_bi	2	sub	35.5	88	64	94	zh-Hant
+friends_bi	4	sub	35.5	83	64.4	87	en
+friends_bi	4	sub	42	88	57.5	94	zh-Hant
+friends_bi	6	sub	43	83	52	87	en
+friends_bi	6	sub	35	88	65	94	zh-Hant
+friends_bi	7-8	sub	34.5	83	65.6	87	en
+friends_bi	7-8	sub	41	88	59	94	zh-Hant
+friends_bi	9	sub	42.5	83	57.5	87	en
+friends_bi	9	sub	44.5	88	55	94	zh-Hant
+friends_bi	11-12	sub	37	83	62.7	87	en
+friends_bi	11-12	sub	35.6	88	64	94	zh-Hant
+kdrama_zh	all	logo	86.5	4	100	19
+kdrama_zh	1-2	sub	25	91.5	75	99	zh-Hans
+kdrama_zh	5-6	sub	35.5	92	64	99	zh-Hans
+kdrama_zh	7-8	sub	42	92	58	99	zh-Hans
+kdrama_zh	9	sub	40	92	60	99	zh-Hans
+kdrama_zh	12	sub	35.5	92	64.5	99	zh-Hans
+pts_drama	all	logo	3.5	4.5	18	15
+pts_drama	all	logo	87.5	3	97	25
+pts_drama	5-7	sub	36.5	85	63.5	90	zh-Hant
+tw_drama	all	logo	85.5	7.5	98	20
+tw_drama	1-4	scene	0	55	100	90
+tw_drama	1-2	sub	33.5	85.5	66.5	90	zh-Hant
+tw_drama	6	sub	42	86	58	90	zh-Hant
+tw_drama	7-8	sub	38	86	62	90	zh-Hant
+tw_drama	9-12	sub	39.5	86	60.5	90	zh-Hant
+shorts_kevin	all	logo	1.5	82	16	97
+shorts_kevin	all	scene	78	74	96	100
+shorts_motiv	3-4	title	44	9	91	18
+shorts_podcast	all	logo	33	22	68	28
+shorts_podcast	1-2	sub	21.8	73	78	77.3	en
+shorts_podcast	3-4	sub	14	73	85	77.3	en
+shorts_podcast	5	sub	26	73	73	77.3	en
+shorts_podcast	6	sub	35	73	65	77.3	en
+shorts_podcast	7-8	sub	24	73	76	77.3	en
+shorts_podcast	9-10	sub	21	73	80	77.3	en
+shorts_podcast	11	sub	23	73	77	77.3	en
+shorts_podcast	12	sub	26	73	73	77.3	en
+shorts_zh	all	title	0.5	1	35	7
+shorts_zh	2	scene	38	7	52	32
+shorts_zh	8-11	scene	0	0	100	65
+shorts_zh	12	scene	0	0	100	40
+shorts_zh	2-3	sub	39.5	77.5	60.4	81	zh-Hans
+shorts_zh	5	sub	42	77.5	58	81	zh-Hans
+shorts_zh	6-7	sub	40	77.5	60	81	zh-Hans
+shorts_zh	8-11	sub	37	77.5	63	81	zh-Hans
+shorts_ufo	all	logo	9	53	28	79
+shorts_ufo	all	scene	36	19	97	80
+shorts_fact	all	title	0	2	36	17
+shorts_fact	all	title	0	82	29	98
+shorts_fact	all	logo	34	2	69	45
+shorts_fact	all	scene	0	45	100	80
+speech_en	all	logo	84	5	96.5	15
+speech_en	all	title	3.5	61.5	17	67.5
+speech_en	all	scene	32	69	47	84
+speech_en	1	sub	4.2	69.5	81	79	en
+speech_en	1	sub	4.2	82	90.5	91.7	en
+speech_en	3	sub	4.2	69.5	56	79	en
+speech_en	3	sub	4.2	82	55	91.7	en
+speech_en	4-6	sub	4.2	82	77	92	en
+speech_en	7-8	sub	4.2	69.5	63	79	en
+speech_en	7-8	sub	4.2	82	71.5	92	en
+speech_en	9-10	sub	4.2	82	88	92	en
+speech_en	11-12	sub	4.2	69	56	79	en
+speech_en	11-12	sub	4.2	82	67	92	en
+stanford_lec	11-12	title	5	26	47	60
+stanford_lec	1-4	scene	0	75	100	100
+tokai_jp	all	scene	0	0	100	45
+tokai_jp	1-3	title	3	68	97	97
+tokai_jp	4	sub	3.6	76	53	87	ja
+tokai_jp	5	sub	4	76	96	87	ja
+tokai_jp	6	sub	5	76	96	87	ja
+tokai_jp	6	sub	7	88	91.5	98	ja
+tokai_jp	7	sub	4	76	96	86	ja
+tokai_jp	7	sub	6.7	88	92	97	ja
+tokai_jp	8	sub	8.4	84.5	92.5	97.5	ja
+tokai_jp	10-11	sub	13.8	59	98	70.5	ja
+ntu_lit	all	logo	68	3	98	17.5
+bili_ado	2-3	art	10	0	24	100
+bili_ado	4-6	art	70	0	90	100
+bili_ado	7-9	art	69	0	88	100
+bili_ado	8-9	art	4	0	23	100
+bili_ado	12	art	17	0	30	90
+bili_ado	1-3	sub	35	92.5	63	98	zh-Hans
+bili_ado	4-6	sub	37.5	92.5	60.5	98	zh-Hans
+bili_ado	7-9	sub	33	92.5	65	98	zh-Hans
+bili_ado	12	sub	40	92.5	58	98	zh-Hans
+bili_anime	all	watermark	0	2	19	10
+bili_anime	1	sub	36	92	64	97	zh-Hans
+bili_anime	2-3	sub	36	92	64	97	zh-Hans
+bili_anime	4-5	sub	37	92	63	97	zh-Hans
+bili_anime	6-7	sub	33	92	67	97	zh-Hans
+bili_anime	8	sub	39	92	61	97	zh-Hans
+bili_anime	10-11	sub	36	92	64	97	zh-Hans
+bili_hotaru	10-12	sub	15.8	87	84.4	91.5	ja
+bili_hotaru	10-12	sub	14	92	86	98.6	zh-Hans
+web_bili_full	all	ui	0	0	36	10
+web_bili_full	all	ui	85	0	100	8
+web_bili_full	all	ui	0	87	100	100
+web_bili_full	all	danmaku	0	0	100	30
+web_bili_subs	all	ui	0	0	36	10
+web_bili_subs	all	ui	85	0	100	8
+web_bili_subs	all	ui	0	87	100	100
+web_bili_subs	all	danmaku	0	0	100	30
+web_bili_subs	1	sub	42	88.5	58	93.5	zh-Hans
+web_bili_subs	1	sub	36	94.5	64	98.5	ja
+web_bili_subs	2	sub	42	88.5	58	93.5	zh-Hans
+web_bili_subs	2	sub	40	94.5	60	98.5	ja
+web_bili_subs	3	sub	43.8	88	56	94	zh-Hans
+web_bili_subs	3	sub	40.6	94.5	59	98.5	ja
+web_bili_subs	4	sub	46	88.5	54	94	zh-Hans
+web_bili_subs	4	sub	46.5	94.5	53.5	98.5	ja
+web_bili_subs	6	sub	41.8	88	58	94	zh-Hans
+web_bili_subs	6	sub	42	94.5	58	98.5	ja
+web_bili_subs	6	sub	39	0.7	61	6	zh-Hans
+web_bili_subs	6	sub	42	6.7	58	11	ja
+web_bili_subs	7	sub	41.8	88	58	94	zh-Hans
+web_bili_subs	7	sub	42	94.5	58	98.5	ja
+web_bili_subs	9	sub	38	88.5	62	93.5	zh-Hans
+web_bili_subs	9	sub	39	94.5	61	98.5	ja
+web_bili_subs	10	sub	47	88.5	53	93.5	zh-Hans
+web_bili_subs	11-12	sub	29	88.5	71	93.5	zh-Hans
+web_bili_subs	11-12	sub	33	94	67	98.5	ja
+web_bili_page	all	page	0	0	100	15.5
+web_bili_page	all	page	0	87	100	100
+web_bili_page	all	page	73.6	0	100	100
+web_bili_page	all	ui	3	79	31	86.5
+web_bili_page	all	danmaku	2.9	16	73.4	30
+web_bili_page	1	sub	32.5	78	43.5	82.2	zh-Hans
+web_bili_page	1	sub	28.5	82.4	48	85.6	ja
+web_bili_page	2	sub	32.5	78	44.5	82.2	zh-Hans
+web_bili_page	2	sub	31	82.4	45	85.6	ja
+web_bili_page	3	sub	33.8	78	42.3	82.2	zh-Hans
+web_bili_page	3	sub	31.5	82.4	44.5	85.6	ja
+web_bili_page	4	sub	34.5	78	41	82.2	zh-Hans
+web_bili_page	4	sub	35.5	82.4	40.5	85.6	ja
+web_bili_page	6	sub	32.3	78	43.8	82.2	zh-Hans
+web_bili_page	6	sub	32.5	82.4	43.8	85.6	ja
+web_bili_page	6	sub	30.4	16.4	46	20.2	zh-Hans
+web_bili_page	6	sub	32.5	20.6	43.8	24	ja
+web_bili_page	7	sub	32.3	78	43.8	82.2	zh-Hans
+web_bili_page	7	sub	32.5	82.4	43.8	85.6	ja
+web_bili_page	9	sub	30.5	78	46.5	82.2	zh-Hans
+web_bili_page	9	sub	31	82.4	45.5	85.6	ja
+web_bili_page	12	sub	23.3	78	52.9	82.2	zh-Hans
+web_bili_page	12	sub	26	82.4	50	85.6	ja
+web_yt_page	all	page	0	0	100	6
+web_yt_page	all	page	0	76	100	100
+web_yt_page	all	page	70.8	0	100	100
+web_yt_page	all	scene	0.8	6.3	70.5	62
+web_yt_page	all	sub	16.5	63.5	55	69	zh-Hant
