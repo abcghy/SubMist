@@ -1,0 +1,35 @@
+# name	url	start (s)	kind	platform	language	note
+pts_news	https://www.youtube.com/watch?v=XZEQgJDOTqg	130	clip	YouTube	zh-Hant	公视晚间新闻：大标题、台标、时钟、同期声字幕
+cctv_news	https://www.youtube.com/watch?v=9OLzogsSx4w	300	clip	YouTube	zh-Hans	新闻联播：只有标题和台标，无字幕
+tvbs_news	https://www.youtube.com/watch?v=Ub8TZ6tEnfg	30	clip	YouTube	zh-Hant	TVBS：多层标题、走马灯，无字幕
+laogao	https://www.youtube.com/watch?v=DQGrPstFRVI	200	clip	YouTube	zh-Hant	自媒体，底部居中
+fnn_news	https://www.youtube.com/watch?v=pzgi8U4TS-c	20	clip	YouTube	ja	日本电视新闻，两行字幕和标题条
+fnn_street	https://www.youtube.com/watch?v=K8OoE3pxGQc	60	clip	YouTube	ja	日本电视新闻，几乎全是标题条
+nhk_world	https://www.youtube.com/watch?v=EC0Yh6ya9Gg	40	clip	NHK World	en	街访和手机画面，标题条，无字幕
+japanology	https://www.youtube.com/watch?v=2NB47DqA1YI	300	clip	NHK World	en	台标、半透明节目水印，无字幕
+biden_bi	https://www.youtube.com/watch?v=_ffGzMYGWeI	60	clip	YouTube	zh+en	中上英下，黄字，半透明水印
+jensen_bi	https://www.youtube.com/watch?v=PKvIv162Mb8	40	clip	YouTube	zh+en	英上中下，大黑底，英文靠左
+movie_en	https://www.youtube.com/watch?v=W4ytUkqhMV8	600	clip	YouTube	zh+en	电影，很小的双语字幕，黑板和标语
+musical_bi	https://www.youtube.com/watch?v=tGW5_mNf5xs	900	clip	YouTube	zh+en	360p 老电影，字幕压在黑边上
+sitcom_bi	https://www.youtube.com/watch?v=guUFhF9arlg	20	clip	YouTube	zh+en	美剧，台标
+friends_bi	https://www.youtube.com/watch?v=d_7fJ-9Ve7E	60	clip	YouTube	zh+en	美剧，英上中下，招牌
+kdrama_zh	https://www.youtube.com/watch?v=9MsJ_o0l_S8	90	clip	YouTube	zh-Hans	韩剧官方中字，贴着下边，台标
+pts_drama	https://www.youtube.com/watch?v=DDCTRA3o9Uc	60	clip	YouTube	zh-Hant	台剧，小字，两个台标
+tw_drama	https://www.youtube.com/watch?v=smYgXLGOPAw	60	clip	YouTube	zh-Hant	台剧，小字，剧名角标
+shorts_kevin	https://www.youtube.com/watch?v=BXV-3dkQZYk	5	clip	YouTube Shorts	en	访谈，左下角台标，无字幕
+shorts_motiv	https://www.youtube.com/watch?v=fLeJJPxua3E	10	clip	YouTube	en	剪辑视频，人名大字，无字幕
+speech_en	https://www.youtube.com/watch?v=vacGRuHDtO0	90	clip	YouTube	en	靠左两行大字
+stanford_lec	https://www.youtube.com/watch?v=eQZO-MPpbJg	600	clip	YouTube	en	讲座和幻灯片，无字幕
+tokai_jp	https://www.youtube.com/watch?v=cQWLigZLKOA	90	clip	YouTube	ja	日本综艺式花字，大号描边，位置不定
+ntu_lit	https://www.youtube.com/watch?v=2oW8gnmnXrU	600	clip	YouTube	zh-Hant	大学课程，校名水印，无字幕
+bili_ado	https://www.bilibili.com/video/av117592647797473	40	clip	Bilibili	zh+ja	动画 MV，中文字幕和竖排日文花字
+bili_anime	https://www.bilibili.com/video/BV1a2dnYtERg?p=1	300	clip	Bilibili	zh-Hans	动画，底部中字，水印
+bili_hotaru	https://www.bilibili.com/video/BV1Js411W7Tz?p=2	400	clip	Bilibili	ja+zh	动画，日上中下，日文小字
+shorts_podcast	https://www.youtube.com/watch?v=_nXy08JYNzI	8	clip	YouTube Shorts	en	竖屏，逐词高亮字幕在中下部
+shorts_ufo	https://www.youtube.com/watch?v=EFp0aTqNDxM	10	clip	YouTube Shorts	en	播客版面，大标志，无字幕
+shorts_fact	https://www.youtube.com/watch?v=7P5L_VaxMzM	8	clip	YouTube Shorts	en	播客版面，字幕位置上是大标题
+shorts_zh	https://www.youtube.com/watch?v=hFuMN4dMSuo	15	clip	YouTube Shorts	zh-Hans	很小的中字，顶部固定标题
+web_bili_full	https://player.bilibili.com/player.html?bvid=BV1ox411F7qM&p=1&autoplay=1&danmaku=1&high_quality=1	300	web	Bilibili	zh+ja	真实播放器：滚动弹幕、控件、水印
+web_bili_subs	https://player.bilibili.com/player.html?bvid=BV1ox411F7qM&p=1&autoplay=1&danmaku=1&high_quality=1	612	web	Bilibili	zh+ja	同上，加中日双语字幕，有顶部字幕
+web_bili_page	https://www.bilibili.com/video/BV1ox411F7qM/	612	web	Bilibili	zh+ja	非全屏的网页：推荐列表等页面文字
+web_yt_page	https://www.youtube.com/watch?v=DQGrPstFRVI	205	web	YouTube	zh-Hant	非全屏的网页，视频停在一帧上
