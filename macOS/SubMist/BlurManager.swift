@@ -210,7 +210,7 @@ final class BlurManager {
   }
 
   private func retrySubtitleDetection() {
-    let preferredBlur = blurs.first { $0.owner == lastDetectionOwner }
+    let preferredBlur = blurs.first { $0.owner == lastDetectionOwner && $0.lastPlayerID == lastDetectionWindowID }
     let windowID = preferredBlur?.lastPlayerID ?? lastDetectionWindowID
     let owner = preferredBlur?.owner ?? lastDetectionOwner
     ensureScreenCapturePermissionForOCR(
@@ -241,17 +241,20 @@ final class BlurManager {
       statusPanel.show(
         state: .notFound, bar: anchorBar, screen: screen, playerBounds: screen,
         autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
+      refresh()
       return
     }
 
     lastDetectionWindowID = target.id
     lastDetectionOwner = target.owner
 
+    // Only reuse an existing blur if it is already tracking this exact target window.
+    // When an app has another window in front (e.g. a second browser window), scan the new window and replace the blur on success.
     let existingBlur: AppBlur? =
-      if let preferredBlur, blurs.contains(where: { $0 === preferredBlur }) {
+      if let preferredBlur, blurs.contains(where: { $0 === preferredBlur }), preferredBlur.lastPlayerID == target.id {
         preferredBlur
       } else {
-        blurs.first { $0.owner == target.owner }
+        blurs.first { $0.owner == target.owner && $0.lastPlayerID == target.id }
       }
 
     let anchorBar: Rect
@@ -277,6 +280,7 @@ final class BlurManager {
     }
 
     statusPanel.show(state: .scanning, bar: anchorBar, screen: anchorScreen, playerBounds: target.frame)
+    refresh()
     isDetectingSubtitles = true
 
     let ocr = subtitleOCR
@@ -310,8 +314,12 @@ final class BlurManager {
     guard let result else {
       let anchorBar: Rect
       let anchorScreen: Rect
-      if let existingBlur, blurs.contains(where: { $0 === existingBlur }), existingBlur.panel.isVisible {
+      if let existingBlur, blurs.contains(where: { $0 === existingBlur }), existingBlur.lastPlayerID == livePlayer.id,
+        existingBlur.panel.isVisible
+      {
         statusAnchorBlur = existingBlur
+        statusAnchorWindowID = existingBlur.lastPlayerID
+        statusAnchorPlayerFrame = existingBlur.currentPlayerFrame
         anchorBar = existingBlur.visibleArea
         anchorScreen = existingBlur.toolbarScreen()
       } else {
@@ -324,6 +332,7 @@ final class BlurManager {
       statusPanel.show(
         state: .notFound, bar: anchorBar, screen: anchorScreen, playerBounds: livePlayer.frame,
         autoDismissAfter: DetectionStatusPanel.notFoundDismissDelay)
+      refresh()
       return
     }
 
@@ -332,8 +341,10 @@ final class BlurManager {
       ? screenCapture.preferences.localized("Text did not change — confirm position")
       : nil
 
-    if let blur = existingBlur, blurs.contains(where: { $0 === blur }) {
+    if let blur = existingBlur, blurs.contains(where: { $0 === blur }), blur.lastPlayerID == livePlayer.id {
       statusAnchorBlur = blur
+      statusAnchorWindowID = blur.lastPlayerID
+      statusAnchorPlayerFrame = blur.currentPlayerFrame
       if let confirmNotice {
         statusPanel.hide(immediate: true)
         blur.animateToArea(result.area, enterAdjustWithNotice: confirmNotice)
@@ -347,6 +358,8 @@ final class BlurManager {
     } else {
       let blur = createBlur(for: livePlayer, relativeArea: result.area, in: liveWindows)
       statusAnchorBlur = blur
+      statusAnchorWindowID = blur.lastPlayerID
+      statusAnchorPlayerFrame = blur.currentPlayerFrame
       blur.panel.animateFromSelection()
       if let confirmNotice {
         statusPanel.hide(immediate: true)
@@ -746,7 +759,7 @@ final class BlurManager {
     timer?.invalidate()
     timer = nil
     for blur in blurs where !blur.isRunning { detach(blur) }
-    guard !blurs.isEmpty || pendingRestore != nil else { return }
+    guard !blurs.isEmpty || pendingRestore != nil || statusPanel.isVisible else { return }
     let windows = WindowList.onScreen()
     restoreIfReady(windows)
     var moved = false
@@ -755,16 +768,28 @@ final class BlurManager {
     }
     if statusPanel.isVisible {
       if let anchor = statusAnchorBlur {
-        if anchor.panel.isVisible {
+        let ownIDs = anchor.ownWindowIDs.union(statusPanel.ownWindowIDs)
+        let blocked = OverlayStacking.isToolbarBlocked(
+          windows: windows, player: anchor.lastPlayerID, ownWindowIDs: ownIDs, area: anchor.visibleArea,
+          toolbar: statusPanel.visibleFrame)
+        if !anchor.panel.isVisible || blocked {
+          statusPanel.hide(immediate: true)
+        } else {
           statusPanel.reposition(bar: anchor.visibleArea, screen: anchor.toolbarScreen(), playerBounds: anchor.currentPlayerFrame)
+        }
+      } else if let winID = statusAnchorWindowID {
+        if let win = windows.first(where: { $0.id == winID }) {
+          let bar = RelativeArea.defaultArea(in: win.frame)
+          let blocked = OverlayStacking.isToolbarBlocked(
+            windows: windows, player: win.id, ownWindowIDs: statusPanel.ownWindowIDs, area: bar, toolbar: statusPanel.visibleFrame)
+          if blocked {
+            statusPanel.hide(immediate: true)
+          } else if win.frame != statusAnchorPlayerFrame {
+            statusAnchorPlayerFrame = win.frame
+            statusPanel.reposition(bar: bar, screen: screenRectForStatus(bar: bar, playerFrame: win.frame), playerBounds: win.frame)
+          }
         } else {
           statusPanel.hide(immediate: true)
-        }
-      } else if let winID = statusAnchorWindowID, let win = windows.first(where: { $0.id == winID }) {
-        if win.frame != statusAnchorPlayerFrame {
-          statusAnchorPlayerFrame = win.frame
-          let bar = RelativeArea.defaultArea(in: win.frame)
-          statusPanel.reposition(bar: bar, screen: screenRectForStatus(bar: bar, playerFrame: win.frame), playerBounds: win.frame)
         }
       }
     }

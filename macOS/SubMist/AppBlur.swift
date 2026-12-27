@@ -289,7 +289,6 @@ final class AppBlur: Identifiable {
     let from = currentVisibleArea
     area = targetRelative
     let to = targetRelative.resolved(in: playerFrame)
-    onStateChange?()
 
     let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let alreadyThere =
@@ -300,14 +299,18 @@ final class AppBlur: Identifiable {
       currentVisibleArea = to
       panel.cover(to, style: style, strength: strength)
       onVisualFrameChange?(to, playerFrame)
+      onStateChange?()
       if let notice = enterAdjustWithNotice {
         enterAdjustMode(notice: notice)
       }
       return
     }
 
+    // Hold the visual frame at `from` before persisting so `onStateChange`'s synchronous refresh never flashes `to` for one frame.
+    liveDragArea = from
     pendingAdjustNotice = enterAdjustWithNotice
     startSpringFrameAnimation(from: from, to: to, duration: duration, bounce: bounce)
+    onStateChange?()
   }
 
   func toolbarScreen() -> Rect {
@@ -511,8 +514,9 @@ final class AppBlur: Identifiable {
   private func startBounceBack(from: Rect, to: Rect) {
     stopBounceAnimation()
     area = RelativeArea(to, in: playerFrame)
-    onStateChange?()
+    liveDragArea = from
     startSpringFrameAnimation(from: from, to: to, duration: 0.40, bounce: 0.18)
+    onStateChange?()
   }
 
   private func startSpringFrameAnimation(from: Rect, to: Rect, duration: Double, bounce: Double) {

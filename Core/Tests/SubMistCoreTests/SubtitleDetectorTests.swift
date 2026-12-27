@@ -227,4 +227,9 @@ private func obs(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ text: Str
   #expect(PlayerTracker.detectionTarget(preferredOwner: 400, ownOwner: ownPID, in: windows)?.id == 4)
   // Falls back when preferred window is gone.
   #expect(PlayerTracker.detectionTarget(preferredWindowID: 777, preferredOwner: 777, ownOwner: ownPID, in: windows)?.id == 3)
+
+  // Two windows of the same app: without an explicit preferred window, the frontmost window wins even if an older one exists behind it.
+  let sameAppFront = WindowSnapshot(id: 31, owner: 300, frame: Rect(x: 200, y: 120, width: 800, height: 450), isNormalLevel: true)
+  let sameAppBack = WindowSnapshot(id: 30, owner: 300, frame: Rect(x: 100, y: 100, width: 960, height: 540), isNormalLevel: true)
+  #expect(PlayerTracker.detectionTarget(ownOwner: ownPID, in: [submistGuide, sameAppFront, sameAppBack])?.id == 31)
 }

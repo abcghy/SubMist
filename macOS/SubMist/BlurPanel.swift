@@ -37,6 +37,7 @@ final class BlurPanel: NSPanel {
   private var isPeeking = false
   private var isAdjusting = false
   private(set) var isScanning = false
+  private var shimmerAnimatedSize: CGSize?
   private var targetHintOpacity = 0.0
 
   private var peekSpring = SmoothSpring(value: 1)
@@ -56,6 +57,11 @@ final class BlurPanel: NSPanel {
   var hintOpacity: Double { hintSpring.clampedValue }
   /// Current effective Gaussian radius (exposed for checks).
   var currentGaussianRadius: Double { effectiveGaussianRadius }
+  /// Current presentation x-position of the scanning shimmer band inside the blur bar (exposed for checks).
+  var shimmerPresentationX: Double? {
+    guard isScanning, !shimmerClipLayer.isHidden else { return nil }
+    return Double((shimmerGradientLayer.presentation() ?? shimmerGradientLayer).position.x)
+  }
 
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
@@ -218,9 +224,9 @@ final class BlurPanel: NSPanel {
   }
 
   /// Shows or hides the left-to-right scanning shimmer while keeping subtitles covered.
-  /// Respects Reduce Motion by disabling the sweep animation.
+  /// Respects Reduce Motion by disabling the sweep animation, and avoids restarting an active sweep when bounds have not changed.
   func setScanning(_ scanning: Bool) {
-    guard scanning != isScanning else {
+    if scanning == isScanning {
       if scanning { updateShimmerAnimation() }
       return
     }
@@ -330,12 +336,17 @@ final class BlurPanel: NSPanel {
 
   private func updateShimmerAnimation() {
     let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    guard isScanning, !reducedMotion, shimmerClipLayer.bounds.width > 0, shimmerClipLayer.bounds.height > 0 else {
+    let size = shimmerClipLayer.bounds.size
+    guard isScanning, !reducedMotion, size.width > 0, size.height > 0 else {
       stopShimmerAnimation()
       return
     }
-    let width = shimmerClipLayer.bounds.width
-    let height = shimmerClipLayer.bounds.height
+    // `AppBlur.update` runs at 4–60 Hz while scanning; keep the in-flight sweep running unless the bar changed size.
+    if !shimmerClipLayer.isHidden, shimmerAnimatedSize == size, shimmerGradientLayer.animation(forKey: "scanShimmer") != nil {
+      return
+    }
+    let width = size.width
+    let height = size.height
     let bandWidth = max(120.0, width * 0.42)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -352,9 +363,11 @@ final class BlurPanel: NSPanel {
     sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.55, 1.0)
     shimmerGradientLayer.removeAnimation(forKey: "scanShimmer")
     shimmerGradientLayer.add(sweep, forKey: "scanShimmer")
+    shimmerAnimatedSize = size
   }
 
   private func stopShimmerAnimation() {
+    shimmerAnimatedSize = nil
     shimmerGradientLayer.removeAnimation(forKey: "scanShimmer")
     CATransaction.begin()
     CATransaction.setDisableActions(true)
