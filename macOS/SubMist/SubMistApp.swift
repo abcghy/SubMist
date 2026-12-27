@@ -16,6 +16,7 @@ final class AppModel {
     self.preferences = preferences
     let manager = BlurManager(
       screenCapture: ScreenCapturePermission(preferences: preferences),
+      profileFile: .standard,
       onHotKeyIssues: { issues in
         // Avoid blocking the first-launch guide with a modal alert; conflicts remain visible in the menu and Settings.
         guard preferences.hasCompletedOnboarding else { return }
@@ -56,13 +57,6 @@ private struct BlurMenu: View {
   let preferences: AppPreferences
   let windows: AppWindows
 
-  private var styleBinding: Binding<BlurStyle> {
-    Binding(
-      get: { manager.effectiveStyle },
-      set: { manager.style = $0 }
-    )
-  }
-
   private var showBlurBinding: Binding<Bool> {
     Binding(
       get: { !manager.blurs.isEmpty && manager.isEnabled },
@@ -86,17 +80,8 @@ private struct BlurMenu: View {
       }
     }
     Divider()
-    Picker(preferences.localized("Style"), selection: styleBinding) {
-      if #available(macOS 26, *) { Text(preferences.localized("Glass")).tag(BlurStyle.glass) }
-      if PrivateGaussian.isAvailable { Text(preferences.localized("Gaussian Blur")).tag(BlurStyle.gaussian) }
-      Text(preferences.localized("Solid Black")).tag(BlurStyle.solid)
-    }
-    if manager.effectiveStyle == .gaussian {
-      Picker(preferences.localized("Strength"), selection: $manager.strength) {
-        Text(preferences.localized("Light")).tag(BlurStrength.light)
-        Text(preferences.localized("Medium")).tag(BlurStrength.medium)
-        Text(preferences.localized("Strong")).tag(BlurStrength.strong)
-      }
+    Menu(preferences.localized("Default Style for New Apps")) {
+      AppStylePickers(style: $manager.style, strength: $manager.strength, preferences: preferences)
     }
     Divider()
     Button(preferences.localized("Settings…")) {
@@ -131,6 +116,8 @@ private struct AppBlurMenu: View {
         set: { manager.setAdjusting($0, for: blur) }
       )
     )
+    Divider()
+    AppStylePickers(style: $blur.style, strength: $blur.strength, preferences: preferences)
     Divider()
     Button(preferences.localized("Remove")) { manager.remove(blur) }
   }

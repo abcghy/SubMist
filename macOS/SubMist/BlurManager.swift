@@ -7,6 +7,10 @@ import SubMistCore
 @Observable
 final class BlurManager {
   private(set) var blurs: [AppBlur] = []
+  private(set) var profiles = AppProfileStore()
+  private(set) var profileFileError = false
+  @ObservationIgnored private var profileFile: ProfileFile?
+  @ObservationIgnored private var pendingRestore: NSRunningApplication?
   var isEnabled = true {
     didSet {
       if !isEnabled { endAllPeeks() }
@@ -50,7 +54,7 @@ final class BlurManager {
   @ObservationIgnored private var observers: [Any] = []
 
   init(
-    screenCapture: ScreenCapturePermission, defaults: UserDefaults = .standard,
+    screenCapture: ScreenCapturePermission, defaults: UserDefaults = .standard, profileFile: ProfileFile? = nil,
     onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)? = nil
   ) {
     self.screenCapture = screenCapture
@@ -59,13 +63,24 @@ final class BlurManager {
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
     hotKeyBindings = HotKeys.loadBindings(from: defaults)
+    if let profileFile {
+      do {
+        profiles = try profileFile.load()
+        self.profileFile = profileFile
+      } catch {
+        // Never overwrite a newer or damaged file with this session's changes.
+        profileFileError = true
+      }
+    }
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
       NSWorkspace.didTerminateApplicationNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
     ] {
       observers.append(
-        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.restoreFrontApp() }
+        })
     }
     // Clicks and drags in other apps are when windows move or change order. Watching the mouse needs no permission.
     if let monitor = NSEvent.addGlobalMonitorForEvents(
@@ -109,6 +124,7 @@ final class BlurManager {
       observers.append(localMonitor)
     }
     setupHotKeys()
+    restoreFrontApp()
   }
 
   func drawArea() {
@@ -220,6 +236,54 @@ final class BlurManager {
   }
 
   func remove(_ blur: AppBlur) {
+    if let id = blur.bundleIdentifier {
+      deleteProfile(id)
+    } else {
+      detach(blur)
+    }
+  }
+
+  func deleteProfile(_ id: String) {
+    for blur in blurs where blur.bundleIdentifier == id { detach(blur) }
+    profiles.remove(id)
+    persist()
+  }
+
+  func editProfile(_ id: String, change: (inout SavedAppProfile) -> Void) {
+    guard var profile = profiles[id] else { return }
+    change(&profile)
+    profiles.save(profile)
+    persist()
+    if let blur = blurs.first(where: { $0.bundleIdentifier == id }) {
+      if blur.style != profile.style { blur.style = profile.style }
+      if blur.strength != profile.strength { blur.strength = profile.strength }
+      if blur.isShown != profile.isEnabled { setShown(profile.isEnabled, for: blur) }
+    } else {
+      restoreFrontApp()
+    }
+  }
+
+  private func persist() {
+    guard let profileFile else { return }
+    do {
+      try profileFile.write(profiles)
+      profileFileError = false
+    } catch {
+      profileFileError = true
+    }
+  }
+
+  private func save(_ blur: AppBlur) {
+    guard let id = blur.bundleIdentifier else { return }
+    let profile = SavedAppProfile(
+      bundleIdentifier: id, area: blur.area, style: blur.style, strength: blur.strength, isEnabled: blur.isShown)
+    guard profiles[id] != profile else { return }
+    profiles.save(profile)
+    persist()
+  }
+
+  private func detach(_ blur: AppBlur) {
+    blur.onStateChange = nil
     blur.hide()
     blurs.removeAll { $0 === blur }
     if blurs.isEmpty { endAllPeeks() }
@@ -232,21 +296,53 @@ final class BlurManager {
       NSSound.beep()
       return
     }
-    for old in blurs where old.owner == player.owner { remove(old) }
-    let blur = AppBlur(area: area, player: player, style: style, strength: strength)
-    blur.onStateChange = { [weak self] in self?.refresh() }
+    let id = NSRunningApplication(processIdentifier: pid_t(player.owner))?.bundleIdentifier
+    let saved = id.flatMap { profiles[$0] }
+    for old in blurs where old.owner == player.owner || (id != nil && old.bundleIdentifier == id) { detach(old) }
+    let relative = RelativeArea(area.clamped(within: player.frame), in: player.frame)
+    let blur = AppBlur(area: relative, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength)
+    attach(blur)
+    save(blur)
+    isEnabled = true
+    if animatedFromSelection { blur.panel.animateFromSelection() }
+  }
+
+  private func attach(_ blur: AppBlur) {
+    blur.onStateChange = { [weak self, weak blur] in
+      guard let self, let blur else { return }
+      save(blur)
+      refresh()
+    }
     blur.onPeekChange = { [weak self] peeking in
       guard let self else { return }
       if peeking { beginPeek(source: .toolbar) } else { endPeek(source: .toolbar) }
     }
-    blur.onStyleChange = { [weak self] next in self?.style = next }
-    blur.onStrengthChange = { [weak self] next in self?.strength = next }
     blur.onRedrawRequested = { [weak self] in self?.drawArea() }
     blurs.append(blur)
-    isEnabled = true
-    if animatedFromSelection {
-      blur.panel.animateFromSelection()
+  }
+
+  private func restoreFrontApp() {
+    pendingRestore = nil
+    if let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier,
+      profiles[id]?.isEnabled == true, !blurs.contains(where: { $0.bundleIdentifier == id && $0.isRunning })
+    {
+      // Activation can precede the first window by several seconds.
+      pendingRestore = app
     }
+    refresh()
+  }
+
+  private func restoreIfReady(_ windows: [WindowSnapshot]) {
+    guard let app = pendingRestore else { return }
+    guard app.isActive, let id = app.bundleIdentifier, let profile = profiles[id], profile.isEnabled,
+      !blurs.contains(where: { $0.bundleIdentifier == id })
+    else {
+      pendingRestore = nil
+      return
+    }
+    guard let player = PlayerTracker.frontPlayer(owner: Int(app.processIdentifier), in: windows) else { return }
+    pendingRestore = nil
+    attach(AppBlur(area: profile.area, player: player, style: profile.style, strength: profile.strength))
   }
 
   func refresh() {
@@ -313,11 +409,12 @@ final class BlurManager {
   private func tick() {
     timer?.invalidate()
     timer = nil
-    for blur in blurs where !blur.isRunning { remove(blur) }
-    guard !blurs.isEmpty else { return }
+    for blur in blurs where !blur.isRunning { detach(blur) }
+    guard !blurs.isEmpty || pendingRestore != nil else { return }
     let windows = WindowList.onScreen()
+    restoreIfReady(windows)
     var moved = false
-    for blur in blurs where blur.update(windows: windows, enabled: isEnabled, peeking: isPeeking, style: style, strength: strength) {
+    for blur in blurs where blur.update(windows: windows, enabled: isEnabled, peeking: isPeeking) {
       moved = true
     }
     if moved { fastUntil = Date().addingTimeInterval(0.4) }
