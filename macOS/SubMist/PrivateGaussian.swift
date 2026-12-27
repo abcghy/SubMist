@@ -19,4 +19,8 @@ enum PrivateGaussian {
     layer.filters = [filter]
     return layer
   }
+
+  static func setRadius(_ radius: Double, on layer: CALayer) {
+    layer.setValue(radius, forKeyPath: "filters.gaussianBlur.inputRadius")
+  }
 }

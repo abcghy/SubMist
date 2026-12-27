@@ -1,6 +1,7 @@
 // Runs the real app classes against stand-in windows of another process. Needs a desktop, takes about half a minute.
 // Mouse events are handed straight to our own panels, so no permission is needed. See run.sh.
 import AppKit
+import Carbon.HIToolbox
 import SubMistCore
 
 setbuf(stdout, nil)
@@ -203,6 +204,122 @@ setbuf(stdout, nil)
   spin(0.3)
   check(!handle.isVisible, "the frame disappears afterwards")
 
+  // Global shortcuts: Carbon event handler, toggle, peek, interruption, conflicts and persistence
+  check(manager.hotKeyIssues.isEmpty, "default global shortcuts register without conflict", "\(manager.hotKeyIssues)")
+  func sendHotKeyEvent(_ action: HotKeyAction, on target: BlurManager = manager, kind: Int) {
+    guard let id = target.hotKeyCarbonID(for: action) else { return }
+    var event: EventRef?
+    guard
+      CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kind), 0, EventAttributes(kEventAttributeNone), &event) == noErr,
+      let event
+    else { return }
+    var hotKeyID = EventHotKeyID(signature: 0x534D_5354, id: id)
+    SetEventParameter(
+      event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+      MemoryLayout<EventHotKeyID>.size, &hotKeyID)
+    SendEventToEventTarget(event, GetEventDispatcherTarget())
+    ReleaseEvent(event)
+  }
+  sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
+  check(wait(1) { !manager.isEnabled && !panel.isVisible } != nil, "toggle hotkey event hides the panel")
+  sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
+  check(wait(1) { manager.isEnabled && panel.isVisible && covered() } != nil, "toggle hotkey event restores the panel")
+
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
+  check(manager.isPeeking, "peek hotkey press starts peeking")
+  sendHotKeyEvent(.peek, kind: kEventHotKeyReleased)
+  check(!manager.isPeeking, "peek hotkey release ends peeking")
+
+  // If key-up is ever lost after modifiers are released, the watchdog clears peek automatically.
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
+  check(manager.isPeeking, "peek hotkey press starts peeking before lost key-up")
+  check(wait(0.5) { !manager.isPeeking } != nil, "watchdog ends peek when modifiers are no longer held")
+  check(wait(1.2) { panel.peekVisibility == 1 && covered() } != nil, "blur closes after watchdog ends peek")
+
+  for style in [BlurStyle.glass, .gaussian, .solid] {
+    manager.style = style
+    spin(0.2)
+    manager.beginPeek(source: .hotKey)
+    check(manager.isPeeking, "peeking (\(style.rawValue)) sets isPeeking")
+    check(wait(1.0) { panel.peekVisibility == 0 } != nil, "peeking (\(style.rawValue)) opens the blur", "\(panel.peekVisibility)")
+    manager.endPeek(source: .hotKey)
+    check(!manager.isPeeking, "ending peek (\(style.rawValue)) clears isPeeking")
+    check(
+      wait(1.2) { panel.peekVisibility == 1 && covered() } != nil, "ending peek (\(style.rawValue)) restores the blur",
+      "\(panel.peekVisibility)")
+  }
+  manager.style = .glass
+  spin(0.2)
+
+  // Interrupting peek mid-flight reverses cleanly back to full blur
+  manager.beginPeek(source: .hotKey)
+  spin(0.06)
+  manager.endPeek(source: .hotKey)
+  check(wait(1.2) { panel.peekVisibility == 1 && !manager.isPeeking && covered() } != nil, "interrupted peek closes cleanly")
+
+  // Switching apps while peeking without receiving Carbon key-up does not leave peek stuck
+  let otherApp = Stand(screen.maxX - 500, 120, 360, 420, "other")
+  sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
+  check(manager.isPeeking, "peek starts before app switch")
+  otherApp.send("front")
+  check(wait(0.6) { !manager.isPeeking } != nil, "app switch with dropped key-up clears peek without manual endPeek")
+  otherApp.process.terminate()
+  player.send("front")
+  check(
+    wait(1.2) { !manager.isPeeking && panel.peekVisibility == 1 && covered() } != nil, "blur is restored after returning from other app")
+
+  // Shortcut validation, conflict preservation, reload, and persistence
+  let invalid = HotKey(keyCode: 11, modifiers: [])
+  let bareF17 = HotKey(keyCode: 64, modifiers: [])
+  check(manager.setHotKey(invalid, for: .toggleBlur)?.kind == .invalid, "rejects shortcut without primary modifier")
+  check(manager.setHotKey(bareF17, for: .peek)?.kind == .invalid, "rejects bare function key for hold-to-peek")
+  check(manager.setHotKey(bareF17, for: .toggleBlur) == nil, "allows bare function key for one-shot toggle")
+  manager.resetHotKeys()
+
+  // Trying to bind toggleBlur to peek's key must reject AND keep the existing valid bindings across reloads.
+  let defaultPeek = HotKeyBindings.standard.peek!
+  check(manager.setHotKey(defaultPeek, for: .toggleBlur)?.kind == .duplicate(.peek), "rejects assigning peek key to toggle")
+  check(manager.hotKeyBindings == .standard, "conflicting assignment preserves existing bindings in memory")
+  check(HotKeys.loadBindings(from: defaults) == .standard, "conflicting assignment does not overwrite saved bindings")
+
+  // Verify reload from the same UserDefaults keeps peek working as peek (not flipped into toggleBlur).
+  manager.unregisterHotKeys()
+  let reloaded = BlurManager(defaults: defaults)
+  check(reloaded.hotKeyIssues.isEmpty, "reloaded manager has no duplicate issues after rejected conflict")
+  check(reloaded.hotKeyBindings == .standard, "reloaded manager keeps original bindings")
+  reloaded.add(visibleArea())
+  sendHotKeyEvent(.peek, on: reloaded, kind: kEventHotKeyPressed)
+  check(reloaded.isPeeking && reloaded.isEnabled, "reloaded peek key still peeks instead of toggling blur off")
+  sendHotKeyEvent(.peek, on: reloaded, kind: kEventHotKeyReleased)
+  check(!reloaded.isPeeking && reloaded.isEnabled, "reloaded peek key still releases cleanly")
+  for b in reloaded.blurs { reloaded.remove(b) }
+  reloaded.unregisterHotKeys()
+  manager.resetHotKeys()
+
+  let customToggle = HotKey(keyCode: 4, modifiers: [.option, .shift])  // ⌥⇧H
+  let customPeek = HotKey(keyCode: 35, modifiers: [.option, .shift])  // ⌥⇧P
+  check(manager.setHotKey(customToggle, for: .toggleBlur) == nil, "accepts custom toggle shortcut")
+  check(manager.setHotKey(customToggle, for: .peek)?.kind == .duplicate(.toggleBlur), "detects duplicate shortcut")
+  check(manager.hotKey(for: .peek) == defaultPeek, "duplicate peek assignment preserves previous peek shortcut")
+  check(manager.setHotKey(customPeek, for: .peek) == nil, "accepts custom peek shortcut")
+  let loaded = HotKeys.loadBindings(from: defaults)
+  check(loaded.toggleBlur == customToggle && loaded.peek == customPeek, "persists customized shortcuts")
+
+  let rival = HotKeys(onToggleBlur: {}, onPeekChange: { _ in })
+  let contested = HotKey(keyCode: 40, modifiers: [.option, .shift])  // ⌥⇧K
+  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil))
+  check(manager.setHotKey(contested, for: .toggleBlur)?.kind == .appConflict, "detects conflict with another app")
+  check(manager.hotKey(for: .toggleBlur) == customToggle, "app conflict preserves previous working shortcut")
+  rival.unregisterAll()
+  if HotKeys.hasSystemConflict(HotKey(keyCode: 21, modifiers: [.command, .shift])) {
+    check(
+      manager.setHotKey(HotKey(keyCode: 21, modifiers: [.command, .shift]), for: .toggleBlur)?.kind == .systemConflict,
+      "detects conflict with a macOS system shortcut")
+    check(manager.hotKey(for: .toggleBlur) == customToggle, "system conflict preserves previous working shortcut")
+  }
+  manager.resetHotKeys()
+  check(manager.hotKeyIssues.isEmpty, "resetting shortcuts restores defaults cleanly")
+
   // Cost while a video plays and nothing moves
   func cpu() -> Double {
     var u = rusage()
@@ -239,11 +356,12 @@ setbuf(stdout, nil)
   }
   print("       not covered during both transitions: \(Int(uncovered * 1000)) ms")
 
-  // Closing
+  // Closing (including player quitting while peeking)
   player.send("close")
   check(wait(2) { !panel.isVisible } != nil, "disappears when the window is closed")
+  manager.beginPeek(source: .hotKey)
   player.process.terminate()
-  check(wait(3) { manager.blurs.isEmpty } != nil, "is removed when the app quits")
+  check(wait(3) { manager.blurs.isEmpty && !manager.isPeeking } != nil, "is removed and clears peek when the app quits")
 
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)

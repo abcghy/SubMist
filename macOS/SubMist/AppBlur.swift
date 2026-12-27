@@ -32,7 +32,7 @@ final class AppBlur: Identifiable {
 
   /// Puts the blur where it belongs. Returns true when the player has moved since the last call.
   @discardableResult
-  func update(windows: [WindowSnapshot], enabled: Bool, style: BlurStyle, strength: BlurStrength) -> Bool {
+  func update(windows: [WindowSnapshot], enabled: Bool, peeking: Bool = false, style: BlurStyle, strength: BlurStrength) -> Bool {
     let screens = NSScreen.screens.map { Rect(appKit: $0.frame) }
     guard enabled, isShown, let player = tracker.locate(onScreen: windows, screens: screens, existing: WindowList.existingIDs) else {
       hide()
@@ -47,6 +47,7 @@ final class AppBlur: Identifiable {
     let visible = area.resolved(in: player.frame)
     panel.cover(visible, style: style, strength: strength)
     stack(over: player, area: visible, windows: windows)
+    panel.setPeeking(peeking)
     if isAdjusting { showAdjustPanel(visible) } else { adjustPanel?.orderOut(nil) }
     return moved
   }

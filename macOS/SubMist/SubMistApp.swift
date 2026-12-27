@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct SubMistApp: App {
-  @State private var manager = BlurManager()
+  @State private var manager = BlurManager(onHotKeyIssues: HotKeys.presentIssues)
 
   var body: some Scene {
     MenuBarExtra("SubMist", systemImage: "captions.bubble") {
@@ -17,6 +17,12 @@ private struct BlurMenu: View {
 
   var body: some View {
     Button("Draw Area to Blur…") { manager.drawArea() }
+    if !manager.hotKeyIssues.isEmpty {
+      Button("Global Shortcut Conflict…") {
+        let ordered = HotKeyAction.allCases.compactMap { manager.hotKeyIssues[$0] }
+        HotKeys.presentIssues(ordered)
+      }
+    }
     if !manager.blurs.isEmpty {
       Toggle("Show Blur", isOn: $manager.isEnabled)
       Divider()

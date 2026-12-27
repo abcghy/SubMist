@@ -2,12 +2,72 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "%@ (%@) conflicts with a macOS system shortcut.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）与 macOS 系统快捷键冲突。"
+          }
+        }
+      }
+    },
+    "%@ (%@) is already assigned to %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）已分配给“%@”。"
+          }
+        }
+      }
+    },
+    "%@ (%@) is already used by another app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）已被其他应用占用。"
+          }
+        }
+      }
+    },
+    "%@ (%@) needs Command, Option, or Control.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）需要包含 Command、Option 或 Control。"
+          }
+        }
+      }
+    },
+    "%@ (%@) needs Command, Option, or Control, or a function key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”（%@）需要包含 Command、Option 或 Control，或使用功能键。"
+          }
+        }
+      }
+    },
     "Adjust Position": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "调整位置"
+          }
+        }
+      }
+    },
+    "Could not register %@ (%@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法注册“%@”（%@）。"
           }
         }
       }
@@ -42,6 +102,36 @@
         }
       }
     },
+    "Global Shortcut Conflict…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局快捷键冲突…"
+          }
+        }
+      }
+    },
+    "Global Shortcut Unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局快捷键不可用"
+          }
+        }
+      }
+    },
+    "Hold to Peek": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住偷看"
+          }
+        }
+      }
+    },
     "Light": {
       "localizations": {
         "zh-Hans": {
@@ -58,6 +148,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "中"
+          }
+        }
+      }
+    },
+    "OK": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
           }
         }
       }
@@ -92,6 +192,16 @@
         }
       }
     },
+    "Show / Hide Blur": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示或隐藏模糊"
+          }
+        }
+      }
+    },
     "Show Blur": {
       "localizations": {
         "zh-Hans": {
@@ -108,6 +218,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "纯黑"
+          }
+        }
+      }
+    },
+    "Space": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
           }
         }
       }
