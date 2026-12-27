@@ -225,6 +225,16 @@ setbuf(stdout, nil)
   sendHotKeyEvent(.toggleBlur, kind: kEventHotKeyPressed)
   check(wait(1) { manager.isEnabled && panel.isVisible && covered() } != nil, "toggle hotkey event restores the panel")
 
+  sendHotKeyEvent(.drawArea, kind: kEventHotKeyPressed)
+  check(wait(1) { !manager.picker.panels.isEmpty } != nil, "draw area hotkey event starts area picker")
+  if let pickerPanel = manager.picker.panels.first {
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: pickerPanel.windowNumber, context: nil,
+      characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    pickerPanel.sendEvent(esc)
+  }
+  check(manager.picker.panels.isEmpty, "escape cancels picker opened by draw area hotkey")
+
   sendHotKeyEvent(.peek, kind: kEventHotKeyPressed)
   check(manager.isPeeking, "peek hotkey press starts peeking")
   sendHotKeyEvent(.peek, kind: kEventHotKeyReleased)
@@ -307,7 +317,7 @@ setbuf(stdout, nil)
 
   let rival = HotKeys(onToggleBlur: {}, onPeekChange: { _ in })
   let contested = HotKey(keyCode: 40, modifiers: [.option, .shift])  // ⌥⇧K
-  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil))
+  _ = rival.apply(HotKeyBindings(toggleBlur: contested, peek: nil, drawArea: nil))
   check(manager.setHotKey(contested, for: .toggleBlur)?.kind == .appConflict, "detects conflict with another app")
   check(manager.hotKey(for: .toggleBlur) == customToggle, "app conflict preserves previous working shortcut")
   rival.unregisterAll()

@@ -2,6 +2,7 @@
 public enum HotKeyAction: String, Codable, CaseIterable, Hashable, Sendable {
   case toggleBlur
   case peek
+  case drawArea
 }
 
 /// Platform-independent keyboard modifier flags for global shortcuts.
@@ -47,7 +48,7 @@ public struct HotKey: Codable, Hashable, Sendable {
   public func isValid(for action: HotKeyAction) -> Bool {
     let hasPrimaryModifier = !modifiers.intersection([.command, .option, .control]).isEmpty
     switch action {
-    case .toggleBlur:
+    case .toggleBlur, .drawArea:
       return hasPrimaryModifier || Self.functionKeyCodes.contains(keyCode)
     case .peek:
       return hasPrimaryModifier
@@ -59,18 +60,50 @@ public struct HotKey: Codable, Hashable, Sendable {
 public struct HotKeyBindings: Codable, Equatable, Sendable {
   public var toggleBlur: HotKey?
   public var peek: HotKey?
+  public var drawArea: HotKey?
 
   /// Defaults chosen to avoid macOS and common video player shortcuts, and to be comfortable to press and hold with one hand:
   /// - Toggle blur: ⌥⇧B (virtual key code 11 = ANSI B)
   /// - Hold to peek: ⌥⇧Space (virtual key code 49 = Space)
+  /// - Draw area to blur: ⌥⇧D (virtual key code 2 = ANSI D)
   public static let standard = HotKeyBindings(
     toggleBlur: HotKey(keyCode: 11, modifiers: [.option, .shift]),
-    peek: HotKey(keyCode: 49, modifiers: [.option, .shift])
+    peek: HotKey(keyCode: 49, modifiers: [.option, .shift]),
+    drawArea: HotKey(keyCode: 2, modifiers: [.option, .shift])
   )
 
-  public init(toggleBlur: HotKey? = Self.standard.toggleBlur, peek: HotKey? = Self.standard.peek) {
+  public init(
+    toggleBlur: HotKey? = Self.standard.toggleBlur,
+    peek: HotKey? = Self.standard.peek,
+    drawArea: HotKey? = Self.standard.drawArea
+  ) {
     self.toggleBlur = toggleBlur
     self.peek = peek
+    self.drawArea = drawArea
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case toggleBlur, peek, drawArea
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    toggleBlur = try container.decodeIfPresent(HotKey.self, forKey: .toggleBlur)
+    peek = try container.decodeIfPresent(HotKey.self, forKey: .peek)
+    if container.contains(.drawArea) {
+      drawArea = try container.decodeIfPresent(HotKey.self, forKey: .drawArea)
+    } else {
+      // Legacy preferences written before drawArea existed inherit the default unless it conflicts.
+      let fallback = Self.standard.drawArea
+      drawArea = (fallback != nil && fallback != toggleBlur && fallback != peek) ? fallback : nil
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(toggleBlur, forKey: .toggleBlur)
+    try container.encode(peek, forKey: .peek)
+    try container.encode(drawArea, forKey: .drawArea)
   }
 
   public subscript(action: HotKeyAction) -> HotKey? {
@@ -78,12 +111,14 @@ public struct HotKeyBindings: Codable, Equatable, Sendable {
       switch action {
       case .toggleBlur: toggleBlur
       case .peek: peek
+      case .drawArea: drawArea
       }
     }
     set {
       switch action {
       case .toggleBlur: toggleBlur = newValue
       case .peek: peek = newValue
+      case .drawArea: drawArea = newValue
       }
     }
   }

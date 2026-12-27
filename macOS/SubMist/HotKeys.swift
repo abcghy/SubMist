@@ -12,6 +12,7 @@ final class HotKeys {
 
   var onToggleBlur: () -> Void
   var onPeekChange: (Bool) -> Void
+  var onDrawArea: () -> Void
 
   private nonisolated(unsafe) var handlerRef: EventHandlerRef?
   private nonisolated(unsafe) var registeredRefs: [HotKeyAction: EventHotKeyRef] = [:]
@@ -23,9 +24,14 @@ final class HotKeys {
   private nonisolated(unsafe) var releaseWatchdog: Timer?
   private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
 
-  init(onToggleBlur: @escaping () -> Void, onPeekChange: @escaping (Bool) -> Void) {
+  init(
+    onToggleBlur: @escaping () -> Void,
+    onPeekChange: @escaping (Bool) -> Void,
+    onDrawArea: @escaping () -> Void = {}
+  ) {
     self.onToggleBlur = onToggleBlur
     self.onPeekChange = onPeekChange
+    self.onDrawArea = onDrawArea
     installEventHandler()
     observeWorkspace()
   }
@@ -188,47 +194,68 @@ final class HotKeys {
     return false
   }
 
-  static func displayString(for hotKey: HotKey) -> String {
-    hotKey.modifiers.symbols + keyName(for: hotKey.keyCode)
+  static func displayString(
+    for hotKey: HotKey, table: String? = nil, bundle: Bundle = .main, locale: Locale = .current
+  ) -> String {
+    hotKey.modifiers.symbols + keyName(for: hotKey.keyCode, table: table, bundle: bundle, locale: locale)
   }
 
-  static func actionName(for action: HotKeyAction) -> String {
+  static func actionName(
+    for action: HotKeyAction, table: String? = nil, bundle: Bundle = .main, locale: Locale = .current
+  ) -> String {
     switch action {
-    case .toggleBlur: String(localized: "Show / Hide Blur")
-    case .peek: String(localized: "Hold to Peek")
+    case .toggleBlur: String(localized: "Show / Hide Blur", table: table, bundle: bundle, locale: locale)
+    case .peek: String(localized: "Hold to Peek", table: table, bundle: bundle, locale: locale)
+    case .drawArea: String(localized: "Draw Area to Blur", table: table, bundle: bundle, locale: locale)
     }
   }
 
-  static func localizedMessage(for issue: HotKeyIssue) -> String {
-    let action = actionName(for: issue.action)
-    let shortcut = displayString(for: issue.hotKey)
+  static func localizedMessage(
+    for issue: HotKeyIssue, table: String? = nil, bundle: Bundle = .main, locale: Locale = .current
+  ) -> String {
+    let action = actionName(for: issue.action, table: table, bundle: bundle, locale: locale)
+    let shortcut = displayString(for: issue.hotKey, table: table, bundle: bundle, locale: locale)
     switch issue.kind {
     case .invalid:
       switch issue.action {
-      case .toggleBlur:
-        return String(localized: "\(action) (\(shortcut)) needs Command, Option, or Control, or a function key.")
+      case .toggleBlur, .drawArea:
+        return String(
+          localized: "\(action) (\(shortcut)) needs Command, Option, or Control, or a function key.",
+          table: table, bundle: bundle, locale: locale)
       case .peek:
-        return String(localized: "\(action) (\(shortcut)) needs Command, Option, or Control.")
+        return String(
+          localized: "\(action) (\(shortcut)) needs Command, Option, or Control.",
+          table: table, bundle: bundle, locale: locale)
       }
     case .duplicate(let other):
-      let otherName = actionName(for: other)
-      return String(localized: "\(action) (\(shortcut)) is already assigned to \(otherName).")
+      let otherName = actionName(for: other, table: table, bundle: bundle, locale: locale)
+      return String(
+        localized: "\(action) (\(shortcut)) is already assigned to \(otherName).",
+        table: table, bundle: bundle, locale: locale)
     case .systemConflict:
-      return String(localized: "\(action) (\(shortcut)) conflicts with a macOS system shortcut.")
+      return String(
+        localized: "\(action) (\(shortcut)) conflicts with a macOS system shortcut.",
+        table: table, bundle: bundle, locale: locale)
     case .appConflict:
-      return String(localized: "\(action) (\(shortcut)) is already used by another app.")
+      return String(
+        localized: "\(action) (\(shortcut)) is already used by another app.",
+        table: table, bundle: bundle, locale: locale)
     case .registrationFailed:
-      return String(localized: "Could not register \(action) (\(shortcut)).")
+      return String(
+        localized: "Could not register \(action) (\(shortcut)).",
+        table: table, bundle: bundle, locale: locale)
     }
   }
 
-  static func presentIssues(_ issues: [HotKeyIssue]) {
+  static func presentIssues(
+    _ issues: [HotKeyIssue], table: String? = nil, bundle: Bundle = .main, locale: Locale = .current
+  ) {
     guard !issues.isEmpty else { return }
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = String(localized: "Global Shortcut Unavailable")
-    alert.informativeText = issues.map(localizedMessage(for:)).joined(separator: "\n")
-    alert.addButton(withTitle: String(localized: "OK"))
+    alert.messageText = String(localized: "Global Shortcut Unavailable", table: table, bundle: bundle, locale: locale)
+    alert.informativeText = issues.map { localizedMessage(for: $0, table: table, bundle: bundle, locale: locale) }.joined(separator: "\n")
+    alert.addButton(withTitle: String(localized: "OK", table: table, bundle: bundle, locale: locale))
     NSApp.activate()
     alert.runModal()
   }
@@ -261,6 +288,8 @@ final class HotKeys {
     switch (action, Int(kind)) {
     case (.toggleBlur, kEventHotKeyPressed):
       onToggleBlur()
+    case (.drawArea, kEventHotKeyPressed):
+      onDrawArea()
     case (.peek, kEventHotKeyPressed):
       guard !isPeekKeyHeld else { return noErr }
       isPeekKeyHeld = true
@@ -322,9 +351,9 @@ final class HotKeys {
     }
   }
 
-  private static func keyName(for keyCode: UInt32) -> String {
+  private static func keyName(for keyCode: UInt32, table: String?, bundle: Bundle, locale: Locale) -> String {
     switch Int(keyCode) {
-    case kVK_Space: return String(localized: "Space")
+    case kVK_Space: return String(localized: "Space", table: table, bundle: bundle, locale: locale)
     case kVK_Return, kVK_ANSI_KeypadEnter: return "↩"
     case kVK_Tab: return "⇥"
     case kVK_Delete: return "⌫"

@@ -30,10 +30,19 @@ final class BlurManager {
     }
   }
 
+  static var isGlassAvailable: Bool {
+    if #available(macOS 26, *) { true } else { false }
+  }
+
+  var effectiveStyle: BlurStyle {
+    style.available(glass: Self.isGlassAvailable, gaussian: PrivateGaussian.isAvailable)
+  }
+
   @ObservationIgnored let picker = AreaPicker()
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let onHotKeyIssues: (@MainActor ([HotKeyIssue]) -> Void)?
   @ObservationIgnored private var hotKeys: HotKeys?
+  @ObservationIgnored private var hotKeysSuspended = false
   @ObservationIgnored private var peekState = PeekState()
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var fastUntil = Date.distantPast
@@ -101,7 +110,7 @@ final class BlurManager {
   }
 
   func hotKeyDisplayString(for action: HotKeyAction) -> String? {
-    hotKeyBindings[action].map(HotKeys.displayString(for:))
+    hotKeyBindings[action].map { HotKeys.displayString(for: $0) }
   }
 
   func hotKeyCarbonID(for action: HotKeyAction) -> UInt32? {
@@ -109,18 +118,32 @@ final class BlurManager {
   }
 
   func unregisterHotKeys() {
+    hotKeysSuspended = false
     hotKeys?.unregisterAll()
+  }
+
+  /// Temporarily suspends registered global shortcuts while the user records a new shortcut in Settings,
+  /// so pressing an existing SubMist shortcut is captured instead of triggering the action.
+  func setHotKeysSuspended(_ suspended: Bool) {
+    guard suspended != hotKeysSuspended else { return }
+    hotKeysSuspended = suspended
+    if suspended {
+      hotKeys?.unregisterAll()
+    } else {
+      hotKeyIssues = hotKeys?.apply(hotKeyBindings) ?? [:]
+    }
   }
 
   /// Updates the shortcut for `action`. When the candidate is invalid or conflicts with another action,
   /// macOS, or another app, the existing working binding and saved preferences are left untouched.
   @discardableResult
-  func setHotKey(_ hotKey: HotKey?, for action: HotKeyAction) -> HotKeyIssue? {
+  func setHotKey(_ hotKey: HotKey?, for action: HotKeyAction, notify: Bool = true) -> HotKeyIssue? {
+    if hotKeysSuspended { setHotKeysSuspended(false) }
     if let issue = hotKeys?.set(hotKey, for: action, in: hotKeyBindings) {
       if hotKeys?.isRegistered(action) != true {
         hotKeyIssues[action] = issue
       }
-      notifyHotKeyIssues([issue])
+      if notify { notifyHotKeyIssues([issue]) }
       return issue
     }
     hotKeyBindings[action] = hotKey
@@ -129,11 +152,24 @@ final class BlurManager {
     return nil
   }
 
-  func resetHotKeys() {
+  func resetHotKeys(notify: Bool = true) {
+    hotKeysSuspended = false
     hotKeyBindings = .standard
     HotKeys.saveBindings(hotKeyBindings, to: defaults)
     hotKeyIssues = hotKeys?.apply(hotKeyBindings) ?? [:]
-    notifyHotKeyIssues(orderedHotKeyIssues())
+    if notify { notifyHotKeyIssues(orderedHotKeyIssues()) }
+  }
+
+  func setShown(_ shown: Bool, for blur: AppBlur) {
+    blur.isShown = shown
+    if !shown { blur.isAdjusting = false }
+    refresh()
+  }
+
+  func setAdjusting(_ adjusting: Bool, for blur: AppBlur) {
+    blur.isAdjusting = adjusting
+    if adjusting { blur.isShown = true }
+    refresh()
   }
 
   func remove(_ blur: AppBlur) {
@@ -167,7 +203,8 @@ final class BlurManager {
       onPeekChange: { [weak self] peeking in
         guard let self else { return }
         if peeking { beginPeek(source: .hotKey) } else { endPeek(source: .hotKey) }
-      })
+      },
+      onDrawArea: { [weak self] in self?.drawArea() })
     hotKeys = controller
     hotKeyIssues = controller.apply(hotKeyBindings)
     notifyHotKeyIssues(orderedHotKeyIssues())
