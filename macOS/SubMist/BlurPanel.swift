@@ -43,7 +43,12 @@ final class BlurPanel: NSPanel {
 
     // The blur is larger than the visible area and clipped. Glass bends the picture near its edges, which fills a wide,
     // low bar with a plaid pattern, and a Gaussian needs the picture around the bar to look natural at the border.
-    let margin = switch style { case .glass: 80.0; case .gaussian: (look.radius * 2.5).rounded(); case .solid: 0.0 }
+    let margin =
+      switch style {
+      case .glass: 80.0
+      case .gaussian: (look.radius * 2.5).rounded()
+      case .solid: 0.0
+      }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     setFrame(area.appKit.insetBy(dx: -margin, dy: -margin), display: false)

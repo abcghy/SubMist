@@ -7,8 +7,11 @@ enum WindowList {
   static func onScreen() -> [WindowSnapshot] {
     read([.optionOnScreenOnly, .excludeDesktopElements]).compactMap { info in
       guard let id = info[kCGWindowNumber] as? Int, let owner = info[kCGWindowOwnerPID] as? Int, let layer = info[kCGWindowLayer] as? Int,
-            let bounds = info[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-      return WindowSnapshot(id: id, owner: owner, frame: Rect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height), isNormalLevel: layer == 0)
+        let bounds = info[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds)
+      else { return nil }
+      return WindowSnapshot(
+        id: id, owner: owner, frame: Rect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height), isNormalLevel: layer == 0
+      )
     }
   }
 

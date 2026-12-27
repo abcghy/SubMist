@@ -8,8 +8,18 @@ import SubMistCore
 final class BlurManager {
   private(set) var blurs: [AppBlur] = []
   var isEnabled = true { didSet { refresh() } }
-  var style: BlurStyle { didSet { defaults.set(style.rawValue, forKey: "style"); refresh() } }
-  var strength: BlurStrength { didSet { defaults.set(strength.rawValue, forKey: "strength"); refresh() } }
+  var style: BlurStyle {
+    didSet {
+      defaults.set(style.rawValue, forKey: "style")
+      refresh()
+    }
+  }
+  var strength: BlurStrength {
+    didSet {
+      defaults.set(strength.rawValue, forKey: "strength")
+      refresh()
+    }
+  }
 
   @ObservationIgnored let picker = AreaPicker()
   @ObservationIgnored private let defaults: UserDefaults
@@ -22,11 +32,17 @@ final class BlurManager {
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
     let center = NSWorkspace.shared.notificationCenter
-    for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didTerminateApplicationNotification] {
-      observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
+    for name in [
+      NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+      NSWorkspace.didTerminateApplicationNotification,
+    ] {
+      observers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
     }
     // Clicks and drags in other apps are when windows move or change order. Watching the mouse needs no permission.
-    if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: { [weak self] _ in MainActor.assumeIsolated { self?.hurry() } }) {
+    if let monitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: { [weak self] _ in MainActor.assumeIsolated { self?.hurry() } })
+    {
       observers.append(monitor)
     }
   }
@@ -50,7 +66,7 @@ final class BlurManager {
       NSSound.beep()
       return
     }
-    blurs.filter { $0.owner == player.owner }.forEach(remove)
+    for old in blurs where old.owner == player.owner { remove(old) }
     let blur = AppBlur(area: area, player: player)
     blur.onAreaChange = { [weak self] in self?.refresh() }
     blurs.append(blur)
@@ -72,14 +88,16 @@ final class BlurManager {
   private func tick() {
     timer?.invalidate()
     timer = nil
-    blurs.filter { !$0.isRunning }.forEach(remove)
+    for blur in blurs where !blur.isRunning { remove(blur) }
     guard !blurs.isEmpty else { return }
     let windows = WindowList.onScreen()
     var moved = false
     for blur in blurs where blur.update(windows: windows, enabled: isEnabled, style: style, strength: strength) { moved = true }
     if moved { fastUntil = Date().addingTimeInterval(0.4) }
     // Nothing tells us when another app's window changes by itself, so look often while things change and rarely otherwise.
-    let next = Timer(timeInterval: fastUntil > Date() ? 1.0 / 60 : 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+    let next = Timer(timeInterval: fastUntil > Date() ? 1.0 / 60 : 0.25, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.tick() }
+    }
     RunLoop.main.add(next, forMode: .common)
     timer = next
   }

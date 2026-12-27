@@ -19,7 +19,8 @@ public struct Rect: Equatable, Hashable, Codable, Sendable {
 
   /// The smallest rectangle on whole points that holds this one. Windows cannot sit between points, which would leave a thin uncovered line.
   public var roundedOut: Rect {
-    let left = x.rounded(.down), top = y.rounded(.down)
+    let left = x.rounded(.down)
+    let top = y.rounded(.down)
     return Rect(x: left, y: top, width: (x + width).rounded(.up) - left, height: (y + height).rounded(.up) - top)
   }
 

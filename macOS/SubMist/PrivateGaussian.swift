@@ -9,8 +9,9 @@ enum PrivateGaussian {
   static func makeLayer(radius: Double) -> CALayer? {
     let create = NSSelectorFromString("filterWithType:")
     guard let backdropClass = NSClassFromString("CABackdropLayer") as? CALayer.Type,
-          let filterClass = NSClassFromString("CAFilter") as? NSObject.Type, filterClass.responds(to: create),
-          let filter = filterClass.perform(create, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject else { return nil }
+      let filterClass = NSClassFromString("CAFilter") as? NSObject.Type, filterClass.responds(to: create),
+      let filter = filterClass.perform(create, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject
+    else { return nil }
     filter.setValue(radius, forKey: "inputRadius")
     filter.setValue(true, forKey: "inputNormalizeEdges")
     let layer = backdropClass.init()
