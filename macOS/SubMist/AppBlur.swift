@@ -22,10 +22,14 @@ final class AppBlur: Identifiable {
 
   init(area: Rect, player: WindowSnapshot) {
     owner = player.owner
-    appName = NSRunningApplication(processIdentifier: pid_t(player.owner))?.localizedName ?? "?"
+    let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
+    appName = app?.localizedName ?? "?"
     self.area = RelativeArea(area, in: player.frame)
     playerFrame = player.frame
-    tracker = PlayerTracker(player: player, existing: WindowList.existingIDs())
+    let windows = WindowList.initialWindows(safariOwner: app?.bundleIdentifier == "com.apple.Safari" ? player.owner : nil)
+    tracker = PlayerTracker(
+      player: player, existing: windows.ids, screens: NSScreen.screens.map { Rect(appKit: $0.frame) },
+      safariOffScreen: windows.safariOffScreen)
   }
 
   var isRunning: Bool { NSRunningApplication(processIdentifier: pid_t(owner)).map { !$0.isTerminated } ?? false }
