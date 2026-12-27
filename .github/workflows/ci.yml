@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025] # macOS runs these tests in the app job
+        os: [ubuntu-24.04, windows-2025] # macOS runs these tests in the windows job
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -74,23 +74,13 @@ jobs:
   # Intel machines start within seconds. The Apple silicon ones often take 5 to 15 minutes or never start.
   # Apple silicon and Liquid Glass are compiled here, but only looked at by developers, with macOS/Checks/run.sh.
   app:
-    name: macOS app (${{ matrix.os }})
+    name: macOS 26 app
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26-intel
-            xcode: "26.6"
-            archs: arm64 x86_64
-          - os: macos-15-intel
-            xcode: "26.3" # the default there is older and lacks the macOS 26 SDK
-            archs: x86_64
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     timeout-minutes: 10
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,25 +89,43 @@ jobs:
         run: >
           xcodebuild build -project macOS/SubMist.xcodeproj -scheme SubMist
           -configuration Release -destination 'generic/platform=macOS' -derivedDataPath macOS/build -quiet
-          ARCHS='${{ matrix.archs }}'
       - name: Check that it starts
         run: |
           app=macOS/build/Build/Products/Release/SubMist.app
-          test "$(lipo -archs "$app/Contents/MacOS/SubMist" | xargs -n1 | sort | xargs)" = '${{ matrix.archs }}'
+          test "$(lipo -archs "$app/Contents/MacOS/SubMist" | xargs -n1 | sort | xargs)" = 'arm64 x86_64'
           open "$app"
           sleep 5
           pgrep -x SubMist
-      - name: Test Core
-        if: matrix.os == 'macos-15-intel' # the faster of the two; most of the time goes into starting Xcode
-        run: swift test --package-path Core
+
+  # Skips xcodebuild, because starting Xcode for the first time takes longer than everything else here.
+  # Not on macOS 26: those machines have no real graphics and need several seconds to enter full screen.
+  windows:
+    name: macOS 15 blur windows
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer # the default there lacks the macOS 26 SDK
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check blur windows
-        if: matrix.os == 'macos-15-intel'
         run: macOS/Checks/run.sh
+      - name: Check that the app starts
+        run: |
+          out=macOS/build/checks
+          swiftc -target x86_64-apple-macosx14.0 -swift-version 6 -I "$out" -L "$out" -lSubMistCore macOS/SubMist/*.swift -o "$out/SubMist"
+          "$out/SubMist" & sleep 5
+          kill $!
+      - name: Test Core
+        run: swift test --package-path Core
 
   # The one check that has to pass before merging. Jobs skipped by "Changes" count as passed.
   all:
     name: All checks
-    needs: [changes, lint, core, app]
+    needs: [changes, lint, core, app, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
