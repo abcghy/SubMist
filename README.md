@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 SubMist is a macOS menu bar app that blurs burned-in subtitles in any video, in any player or browser. It is made for people learning a language by watching videos whose subtitles cannot be turned off.
 
-> **Status: early development.** There is nothing to download yet. See the [roadmap](ROADMAP.md).
+> **Status: early development.** See the [roadmap](ROADMAP.md).
 
 ## Planned features
 
@@ -20,6 +20,21 @@ SubMist is a macOS menu bar app that blurs burned-in subtitles in any video, in 
 ## Platforms
 
 macOS 14 or later comes first. Windows and Linux may follow; the shared logic is kept free of macOS-only code for that reason. See [architecture](docs/ARCHITECTURE.md).
+
+## Install and open SubMist
+
+1. Download the universal `.dmg` or `.zip` from [GitHub Releases](https://github.com/abcghy/SubMist/releases). Both work on Apple silicon and Intel Macs running macOS 14 or later. If no packages are listed yet, see [Building](#building).
+2. Open the disk image and drag SubMist onto Applications, then eject the image. For the ZIP, double-click it and move SubMist to Applications.
+3. Open SubMist from Applications. We use a free ad hoc signature without a paid Apple Developer membership, so Apple has not notarized the app. Gatekeeper normally blocks the first launch.
+4. If macOS says it cannot verify the developer or check for malware, dismiss the alert. Only if you trust the download, go to **System Settings → Privacy & Security**, scroll down to SubMist, click **Open Anyway**, then confirm **Open**. Look for SubMist in the menu bar. See [Apple’s instructions](https://support.apple.com/en-us/102445).
+
+Alternatively, if you trust the copy you installed from GitHub Releases, you can remove its download quarantine flag in Terminal and open SubMist again.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/SubMist.app
+```
+
+To update, quit SubMist and replace it in Applications. If you previously granted Screen Recording or Automation access and it stops working, toggle the relevant permission off and on in Privacy & Security, then reopen SubMist. Drawing a blur manually requires no permissions.
 
 ## Building
 
