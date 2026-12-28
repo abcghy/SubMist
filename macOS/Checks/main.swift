@@ -238,7 +238,7 @@ setbuf(stdout, nil)
         && url.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue == code("URL "), "URL query matches " + browser)
   }
   let state = OSAllocatedUnfairLock(
-    initialState: (allowed: false, prompts: 0, reads: 0, slow: false, fail: false, site: WebsiteDomain("example.com")))
+    initialState: (allowed: false, prompts: 0, started: 0, reads: 0, slow: false, fail: false, site: WebsiteDomain("example.com")))
   let mock = BrowserAccess(
     supports: { $0 == id },
     permission: { _, prompt in
@@ -248,7 +248,12 @@ setbuf(stdout, nil)
       }
     },
     read: { _, _ in
-      if state.withLock({ $0.slow }) { Thread.sleep(forTimeInterval: 0.2) }
+      if state.withLock({ state in
+        state.started += 1
+        return state.slow
+      }) {
+        Thread.sleep(forTimeInterval: 0.2)
+      }
       return state.withLock {
         $0.reads += 1
         return $0.fail ? .failed : .page($0.site)
@@ -375,12 +380,41 @@ setbuf(stdout, nil)
   state.withLock { $0.site = WebsiteDomain("second.example.com") }
   check(poll() && manager.blurs.first === original, "sibling site keeps the minimised video's blur attached")
   state.withLock { $0.site = site.domain }
+  // A slow tracking tick is itself 250 ms, plus scheduling and window-list work.
+  // Observe the actual next query boundary, including reads that have started but not yet returned.
+  let beforeRestore = state.withLock { $0.started }
   stand.send("restore")
   stand.send("front")
   check(wait(3) { stand.window?.id == originalID } != nil, "original window restored")
+  // Use the same run loop and mode as the tracking timer. If the main thread stalls across
+  // the deadline, let the already scheduled tick run first, but never grant a second interval.
+  let deadline = Timer(timeInterval: 0.25, repeats: false) { _ in
+    MainActor.assumeIsolated {
+      check(original.panel.isVisible, "restored blur is visible within one idle tracking interval")
+    }
+  }
+  RunLoop.main.add(deadline, forMode: .common)
+  let start = ProcessInfo.processInfo.systemUptime
+  while !original.panel.isVisible && deadline.isValid { spin(0.005) }
+  deadline.invalidate()
+  let delay = ProcessInfo.processInfo.systemUptime - start
+  let visibleInTime = manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible
+  // AppKit can report isVisible before WindowServer publishes the new order.
+  // Check that separately, without extending the visibility deadline or allowing another browser read.
+  let orderDelay = wait(0.25) {
+    let windows = WindowList.onScreen()
+    guard let overlay = windows.firstIndex(where: { $0.id == original.panel.windowNumber }),
+      let player = windows.firstIndex(where: { $0.id == originalID })
+    else { return false }
+    return overlay < player
+  }
+  let interveningReads = state.withLock { $0.started - beforeRestore }
   check(
-    wait(0.25) { manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible } != nil,
-    "restored video is covered before the next browser poll")
+    visibleInTime && orderDelay != nil && interveningReads == 0
+      && manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible,
+    "restored video is covered before the next browser poll",
+    "visible: \(visibleInTime) after \(Int(delay * 1000)) ms, order: \(orderDelay.map { Int($0 * 1000) } ?? -1) ms, reads: \(interveningReads)"
+  )
   state.withLock { $0.allowed = false }
   check(
     wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
@@ -459,6 +493,8 @@ setbuf(stdout, nil)
     let o = order()
     return o.blur != nil && o.player != nil && o.blur! < o.player!
   }
+  // Closing the picker is synchronous in AppKit, but its window order may still be changing.
+  check(wait(2) { panel.level == .floating && covered() } != nil, "unobstructed player starts covered before clicks")
   var exposed = 0
   var samples = 0
   for _ in 0..<12 {
@@ -471,6 +507,35 @@ setbuf(stdout, nil)
     }
   }
   check(exposed == 0, "clicking the player never uncovers the subtitles", "\(exposed) of \(samples) samples")
+
+  // Cost while a video plays and nothing moves
+  func cpu() -> Double {
+    var u = rusage()
+    getrusage(RUSAGE_SELF, &u)
+    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+  }
+  // Measure a single playing window before building the settings and permission galleries.
+  // Require continuous coverage beyond the 0.4 s fast-tracking period, without selecting samples by CPU usage.
+  var stableSince = ProcessInfo.processInfo.systemUptime
+  check(
+    wait(5) {
+      let now = ProcessInfo.processInfo.systemUptime
+      if NSWorkspace.shared.frontmostApplication?.processIdentifier != player.process.processIdentifier
+        || !covered() || panel.peekVisibility != 1 || blur.hoverMachine.phase != .idle
+      {
+        stableSince = now
+      }
+      return now - stableSince >= 1
+    } != nil, "player is foreground, covered and idle before CPU measurement")
+  let start = ProcessInfo.processInfo.systemUptime
+  let c0 = cpu()
+  spin(8)
+  let used = cpu() - c0
+  let elapsed = ProcessInfo.processInfo.systemUptime - start
+  let load = used / elapsed * 100
+  check(load < 3, "uses little CPU when nothing moves", String(format: "%.2f%% over %.2f s", load, elapsed))
+  check(covered() && panel.peekVisibility == 1, "player remains covered after CPU measurement")
+
   let chat = Stand(screen.maxX - 500, 120, 360, 420, "chat")
   chat.send("front")
   spin(0.6)
@@ -657,22 +722,31 @@ setbuf(stdout, nil)
 
   // Style popover opens without taking focus, captures interior hits, and lets exterior margins pass through.
   blur.toolbarPanel.triggerStylePopoverForCheck(true)
-  spin(0.45)
+  // Opening re-samples the physical cursor, which can start the 0.5 s leave timer.
+  // Continue the synthetic hover inside the popover while WindowServer updates its hit regions.
+  if let pop = blur.toolbarPanel.visiblePopoverFrame {
+    blur.handlePointerMoved(Point(x: pop.midX, y: pop.midY))
+  }
   check(
     blur.toolbarPanel.isStylePopoverOpen && blur.toolbarPanel.popoverPanel.isVisible && !blur.toolbarPanel.popoverPanel.isKeyWindow,
     "style popover opens without taking focus")
   if let pop = blur.toolbarPanel.visiblePopoverFrame {
-    let hitPopIn = hitWindow(corePoint: Point(x: pop.midX, y: pop.midY))
-    let hitPopOut = hitWindow(corePoint: Point(x: pop.x - 10, y: pop.midY))
+    var hitPopIn = 0
+    var hitPopOut = 0
     check(
-      hitPopIn == blur.toolbarPanel.popoverPanel.windowNumber && hitPopOut == playerWindowID,
+      wait(2) {
+        hitPopIn = hitWindow(corePoint: Point(x: pop.midX, y: pop.midY))
+        hitPopOut = hitWindow(corePoint: Point(x: pop.x - 10, y: pop.midY))
+        return blur.toolbarPanel.visiblePopoverFrame == pop && !blur.toolbarPanel.popoverPanel.isKeyWindow
+          && hitPopIn == blur.toolbarPanel.popoverPanel.windowNumber && hitPopOut == playerWindowID
+      } != nil,
       "style popover receives interior clicks and passes exterior transparent pixels through",
       "in:\(hitPopIn) out:\(hitPopOut) popover:\(blur.toolbarPanel.popoverPanel.windowNumber) player:\(playerWindowID)")
   } else {
     check(false, "style popover reported screen frame")
   }
   blur.toolbarPanel.triggerStylePopoverForCheck(false)
-  spin(0.35)
+  check(wait(2) { !blur.toolbarPanel.popoverPanel.isVisible } != nil, "style popover finishes closing")
 
   // Real Hold-to-Peek button press works with 1 blur, with 2 active blurs, and when the second blur is hidden.
   func pressAndReleasePeekButton(_ label: String) {
@@ -1050,18 +1124,6 @@ setbuf(stdout, nil)
   print("look at \(picture.path) as well")
   player.send("front")
   spin(0.4)
-
-  // Cost while a video plays and nothing moves
-  func cpu() -> Double {
-    var u = rusage()
-    getrusage(RUSAGE_SELF, &u)
-    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
-  }
-  spin(0.8)
-  let c0 = cpu()
-  spin(4)
-  let load = (cpu() - c0) / 4 * 100
-  check(load < 3, "uses little CPU when nothing moves", String(format: "%.1f%%", load))
 
   // Full screen
   var uncovered = 0.0
