@@ -40,7 +40,27 @@ final class AppBlur: Identifiable {
   @ObservationIgnored let panel = BlurPanel()
   @ObservationIgnored private(set) var adjustPanel: AdjustPanel?
   @ObservationIgnored private(set) var toolbarPanel: ToolbarPanel!
-  @ObservationIgnored private(set) var area: RelativeArea
+  @ObservationIgnored private(set) var area: RelativeArea {
+    didSet { referenceSize = playerFrame.size }
+  }
+  @ObservationIgnored private(set) var referenceSize: Size
+  @ObservationIgnored var resizeBehavior: ResizeBehavior = .proportional {
+    didSet { if oldValue != resizeBehavior { cancelResizeDetection() } }
+  }
+  @ObservationIgnored private var resizeDetection = ResizeDetection()
+  @ObservationIgnored var resizeTask: Task<Void, Never>?
+  @ObservationIgnored var onResizeSettled: ((AppBlur) -> Void)?
+
+  func cancelResizeDetection() {
+    resizeDetection = ResizeDetection()
+    resizeTask?.cancel()
+    resizeTask = nil
+  }
+
+  private var resolvedArea: Rect {
+    resizeBehavior.resolve(area, reference: referenceSize, in: playerFrame)
+  }
+
   @ObservationIgnored private var tracker: PlayerTracker
   @ObservationIgnored private var playerFrame: Rect
   @ObservationIgnored private var lastRemembered = Date.distantPast
@@ -84,13 +104,15 @@ final class AppBlur: Identifiable {
   nonisolated var id: Int { owner }
 
   init(
-    area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium, domain: WebsiteDomain? = nil
+    area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium, domain: WebsiteDomain? = nil,
+    referenceSize: Size? = nil
   ) {
     self.domain = domain
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
     bundleIdentifier = app?.bundleIdentifier
     appName = app?.localizedName ?? "?"
+    self.referenceSize = referenceSize ?? player.frame.size
     self.area = area
     playerFrame = player.frame
     currentVisibleArea = area.resolved(in: player.frame)
@@ -156,16 +178,33 @@ final class AppBlur: Identifiable {
       lastRemembered = Date()
     }
     let moved = player.frame != playerFrame
+    let previousSize = playerFrame.size
+    if moved && bounceDisplayLink != nil {
+      stopBounceAnimation()
+      liveDragArea = nil
+    }
+    if previousSize != player.frame.size || lastPlayerID != player.id {
+      resizeTask?.cancel()
+      resizeTask = nil
+    }
     playerFrame = player.frame
     lastPlayerID = player.id
 
-    let visible = liveDragArea ?? area.resolved(in: player.frame)
+    let visible = liveDragArea ?? resolvedArea
     currentVisibleArea = visible
     panel.cover(visible, style: style, strength: strength)
     stack(over: player, area: visible, windows: windows)
     panel.setPeeking(peeking)
     panel.setAdjusting(isAdjusting)
     panel.setScanning(isScanning)
+
+    if resizeBehavior == .redetect && panel.isVisible && !isAdjusting && !isScanning && !peeking {
+      if resizeDetection.shouldDetect(from: previousSize, to: playerFrame.size, now: ProcessInfo.processInfo.systemUptime) {
+        onResizeSettled?(self)
+      }
+    } else if resizeBehavior == .redetect {
+      cancelResizeDetection()
+    }
 
     isToolbarBlocked = OverlayStacking.isToolbarBlocked(
       windows: windows, player: player.id, ownWindowIDs: ownWindowIDs, area: visible, toolbar: toolbarPanel.visibleToolbarFrame)
@@ -196,6 +235,7 @@ final class AppBlur: Identifiable {
   }
 
   func setPeeking(_ peeking: Bool, now: Double = ProcessInfo.processInfo.systemUptime) {
+    if peeking { cancelResizeDetection() }
     lastPeeking = peeking
     panel.setPeeking(peeking)
     toolbarPanel.sync(style: style, strength: strength, isPeeking: peeking)
@@ -254,6 +294,7 @@ final class AppBlur: Identifiable {
   }
 
   func hide() {
+    cancelResizeDetection()
     stopBounceAnimation()
     liveDragArea = nil
     isDraggingAdjust = false
@@ -363,6 +404,7 @@ final class AppBlur: Identifiable {
   }
 
   private func handleAdjustingChanged() {
+    cancelResizeDetection()
     stopBounceAnimation()
     liveDragArea = nil
     isDraggingAdjust = false
@@ -373,7 +415,7 @@ final class AppBlur: Identifiable {
     panel.setAdjusting(isAdjusting)
 
     if isAdjusting && isShown && panel.isVisible {
-      let visible = area.resolved(in: playerFrame)
+      let visible = resolvedArea
       currentVisibleArea = visible
       showAdjustPanel(visible, becomeKey: true)
       toolbarPanel.show(
@@ -387,6 +429,7 @@ final class AppBlur: Identifiable {
   private func handleScanningChanged() {
     panel.setScanning(isScanning)
     if isScanning {
+      cancelResizeDetection()
       if isAdjusting { isAdjusting = false }
       cancelHoverTimer()
       hoverMachine.dismiss()
@@ -581,7 +624,7 @@ final class AppBlur: Identifiable {
       let notice = pendingAdjustNotice
       stopBounceAnimation()
       liveDragArea = nil
-      let final = area.resolved(in: playerFrame)
+      let final = resolvedArea
       currentVisibleArea = final
       panel.cover(final, style: style, strength: strength)
       onVisualFrameChange?(final, playerFrame)

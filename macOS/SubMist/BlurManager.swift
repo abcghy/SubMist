@@ -39,6 +39,19 @@ final class BlurManager {
   private(set) var hotKeyBindings: HotKeyBindings
   private(set) var hotKeyIssues: [HotKeyAction: HotKeyIssue] = [:]
 
+  var defaultResizeBehavior: ResizeBehavior {
+    didSet {
+      defaults.set(defaultResizeBehavior.rawValue, forKey: "defaultResizeBehavior")
+      if defaultResizeBehavior == .redetect { screenCapture.prepareAutomaticDetection() }
+      for blur in blurs { applyResizeBehavior(to: blur) }
+      refresh()
+    }
+  }
+
+  private func applyResizeBehavior(to blur: AppBlur) {
+    blur.resizeBehavior = blur.profileID.flatMap { profiles[$0]?.resizeBehavior } ?? defaultResizeBehavior
+  }
+
   var style: BlurStyle {
     didSet {
       defaults.set(style.rawValue, forKey: "style")
@@ -111,6 +124,7 @@ final class BlurManager {
     self.subtitleOCR = subtitleOCR
     rememberWebsites = defaults.bool(forKey: "rememberWebsites")
     self.onHotKeyIssues = onHotKeyIssues
+    defaultResizeBehavior = defaults.string(forKey: "defaultResizeBehavior").flatMap(ResizeBehavior.init) ?? .proportional
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
     subtitleMaskLanguage = defaults.string(forKey: "subtitleMaskLanguage").flatMap(SubtitleMaskLanguage.init) ?? .all
@@ -139,6 +153,9 @@ final class BlurManager {
         // Never overwrite a newer or damaged file with this session's changes.
         profileFileError = true
       }
+    }
+    if defaultResizeBehavior == .redetect || (profiles.apps + profiles.websites).contains(where: { $0.resizeBehavior == .redetect }) {
+      screenCapture.prepareAutomaticDetection()
     }
     let center = NSWorkspace.shared.notificationCenter
     for name in [
@@ -196,6 +213,7 @@ final class BlurManager {
   }
 
   func drawArea() {
+    for blur in blurs { blur.cancelResizeDetection() }
     cancelSubtitleDetection()
     for blur in blurs where blur.isAdjusting { blur.isAdjusting = false }
     picker.begin { [weak self] area in
@@ -213,6 +231,7 @@ final class BlurManager {
   /// Checks screen recording permission, then samples multiple frames of the active player window to locate subtitles.
   /// If `blur` is provided (for example from the hover toolbar), rescans that blur's player while keeping subtitles covered.
   func detectSubtitles(for blur: AppBlur? = nil) {
+    for item in blurs { item.cancelResizeDetection() }
     let preferredWindowID = blur?.lastPlayerID
     let preferredOwner = blur?.owner
     ensureScreenCapturePermissionForOCR(
@@ -238,6 +257,7 @@ final class BlurManager {
   }
 
   private func retrySubtitleDetection() {
+    for blur in blurs { blur.cancelResizeDetection() }
     let preferredBlur = blurs.first { $0.owner == lastDetectionOwner && $0.lastPlayerID == lastDetectionWindowID }
     let windowID = preferredBlur?.lastPlayerID ?? lastDetectionWindowID
     let owner = preferredBlur?.owner ?? lastDetectionOwner
@@ -651,10 +671,16 @@ final class BlurManager {
 
   func editProfile(_ id: String, change: (inout SavedAppProfile) -> Void) {
     guard var profile = profiles[id] else { return }
+    let previousBehavior = profile.resizeBehavior
     change(&profile)
+    if previousBehavior != profile.resizeBehavior && profile.resizeBehavior == .redetect {
+      screenCapture.prepareAutomaticDetection()
+    }
     profiles.save(profile)
     persist()
     if let blur = blurs.first(where: { $0.profileID == id }) {
+      applyResizeBehavior(to: blur)
+      refresh()
       if blur.style != profile.style { blur.style = profile.style }
       if blur.strength != profile.strength { blur.strength = profile.strength }
       if blur.isShown != profile.isEnabled { setShown(profile.isEnabled, for: blur) }
@@ -675,8 +701,10 @@ final class BlurManager {
 
   private func save(_ blur: AppBlur) {
     guard let id = blur.bundleIdentifier else { return }
-    let profile = SavedAppProfile(
+    var profile = SavedAppProfile(
       bundleIdentifier: id, area: blur.area, style: blur.style, strength: blur.strength, isEnabled: blur.isShown, domain: blur.domain)
+    profile.resizeBehavior = profiles[profile.id]?.resizeBehavior
+    profile.referenceSize = blur.referenceSize
     guard profiles[profile.id] != profile else { return }
     profiles.save(profile)
     persist()
@@ -738,7 +766,29 @@ final class BlurManager {
     return blur
   }
 
+  private func redetectAfterResize(_ blur: AppBlur) {
+    guard !isDetectingSubtitles, picker.panels.isEmpty, screenCapture.canDetectAutomatically() else { return }
+    let id = blur.lastPlayerID
+    let size = blur.currentPlayerFrame.size
+    let owner = blur.owner
+    let currentPlayer: @MainActor () -> WindowSnapshot? = {
+      WindowList.onScreen().first { $0.id == id && $0.owner == owner && $0.frame.size == size }
+    }
+    blur.resizeTask = Task { @MainActor [weak self, weak blur, subtitleOCR, subtitleMaskLanguage] in
+      let result = await subtitleOCR.detect(maskLanguage: subtitleMaskLanguage, windowProvider: currentPlayer)
+      guard !Task.isCancelled, let self, let blur, !isDetectingSubtitles, picker.panels.isEmpty,
+        blur.panel.isVisible, !blur.isAdjusting, !isPeeking, currentPlayer() != nil,
+        let result, !result.needsConfirmation,
+        case .matched(let area, _, _) = result.selection(for: self.subtitleMaskLanguage, playerSize: size)
+      else { return }
+      lastDetectedLines = CachedSubtitleLines(blur: blur, windowID: id, owner: owner, lines: result.lines, needsConfirmation: false)
+      blur.animateToArea(area)
+    }
+  }
+
   private func attach(_ blur: AppBlur) {
+    applyResizeBehavior(to: blur)
+    blur.onResizeSettled = { [weak self] in self?.redetectAfterResize($0) }
     blur.onStateChange = { [weak self, weak blur] in
       guard let self, let blur else { return }
       save(blur)
@@ -849,7 +899,11 @@ final class BlurManager {
     }
     guard let player = PlayerTracker.frontPlayer(owner: Int(app.processIdentifier), in: windows) else { return }
     pendingRestore = nil
-    attach(AppBlur(area: profile.area, player: player, style: profile.style, strength: profile.strength, domain: profile.domain))
+    attach(
+      AppBlur(
+        area: profile.area, player: player, style: profile.style, strength: profile.strength, domain: profile.domain,
+        referenceSize: profile.referenceSize))
+    if profile.referenceSize == nil, let blur = blurs.last { save(blur) }
   }
 
   func refresh() {

@@ -29,6 +29,10 @@ import AppKit
         ?? NSWindow(
           contentRect: NSRect(x: 810, y: 120, width: 330, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
       sibling?.makeKeyAndOrderFront(nil)
+    case "grow", "shrink":
+      var frame = window.frame
+      frame.size.width += command == "grow" ? 60 : -60
+      window.setFrame(frame, display: true)
     case "move": window.setFrameOrigin(NSPoint(x: window.frame.minX - 70, y: window.frame.minY + 40))
     case "second":
       let place = NSScreen.screens.last!.frame

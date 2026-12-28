@@ -169,6 +169,7 @@ setbuf(stdout, nil)
     check((try? file.load()[id]?.area) == live.area, "reset saves the default position")
     live.nudge(dx: 12, dy: -14)
     area = live.area
+    original.editProfile(id) { $0.resizeBehavior = .keepSize }
     original.isEnabled = false
   }
 
@@ -185,6 +186,9 @@ setbuf(stdout, nil)
   check(activate(stand) && wait(2) { restored.blurs.first?.panel.isVisible == true } != nil, "switch restores blur after manager restart")
   guard let live = restored.blurs.first else { return }
   check(live.area == area && live.style == .gaussian && live.strength == .strong, "restores adjusted area and independent appearance")
+  check(live.resizeBehavior == .keepSize && live.referenceSize == frame.size, "restores fixed size and reference dimensions")
+  restored.editProfile(id) { $0.resizeBehavior = nil }
+  check(live.resizeBehavior == .proportional, "clearing an override restores the default immediately")
   func checkReturn(_ blur: AppBlur, _ label: String) {
     var gaps: [Int] = []
     for i in 0..<8 {
@@ -274,7 +278,14 @@ setbuf(stdout, nil)
     check(false, "website saved")
     return
   }
-  manager.editProfile(site.id) { $0.style = .solid }
+  manager.editProfile(site.id) {
+    $0.style = .solid
+    $0.resizeBehavior = .keepSize
+  }
+  check(
+    manager.blurs.first?.resizeBehavior == .keepSize && (try? file.load()[site.id]?.resizeBehavior) == .keepSize,
+    "website resize override applies and persists")
+  manager.editProfile(site.id) { $0.resizeBehavior = nil }
   check(
     manager.blurs.first?.style == .solid && site.area != fallback?.area && (try? file.load()[id]) == fallback,
     "website edit leaves app profile intact")
@@ -1321,13 +1332,95 @@ private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage 
   let isCI = ProcessInfo.processInfo.environment["CI"] != nil
   let ocrWaitLimit = isCI ? 20.0 : 8.0
 
+  let stubSubtitleFrames: [[OCRTextBox]] = [
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line one")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line two")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line three")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line four")],
+    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line five")],
+  ]
+  manager.add(Rect(x: playerWin.frame.x + 150, y: playerWin.frame.y + 260, width: 500, height: 60))
+  guard let resizing = manager.blurs.first else {
+    check(false, "resize test blur created")
+    return
+  }
+  let original = resizing.area
+  func resize(_ command: String) {
+    let before = resizing.currentPlayerFrame.width
+    stand.send(command)
+    check(wait(2) { resizing.currentPlayerFrame.width != before } != nil, "player resize tracked")
+  }
+  resize("grow")
+  check(near(resizing.visibleArea, original.resolved(in: resizing.currentPlayerFrame)), "default scales proportionally")
+  manager.defaultResizeBehavior = .keepSize
+  check(
+    abs(resizing.visibleArea.width - 500) < 1 && abs(resizing.visibleArea.midX - resizing.currentPlayerFrame.midX) < 1,
+    "fixed size immediately restores original width and alignment")
+  resize("grow")
+  check(abs(resizing.visibleArea.width - 500) < 1 && capture.looked == 0, "fixed size and manual drawing never check capture access")
+  manager.defaultResizeBehavior = .redetect
+  let deniedChecks = capture.looked
+  resize("shrink")
+  spin(0.9)
+  check(
+    near(resizing.visibleArea, original.resolved(in: resizing.currentPlayerFrame)) && capture.looked == deniedChecks && capture.asked == 0
+      && permission.window == nil && ocrState.withLock { $0.calls == 0 },
+    "denied automatic detection scales without a permission probe or prompt")
+  manager.defaultResizeBehavior = .proportional
+  capture.allowed = true
+  manager.defaultResizeBehavior = .redetect
+  let allowedChecks = capture.looked
+  resetFrames(Array(repeating: renderSubtitleFrame(subtitle: nil), count: 5), stubBoxes: stubSubtitleFrames)
+  resize("shrink")
+  spin(0.22)
+  resize("shrink")
+  spin(0.4)
+  check(ocrState.withLock { $0.calls == 0 }, "continuous resize defers capture")
+  check(
+    wait(4) { resizing.area != original } != nil && capture.looked == allowedChecks + 1 && !manager.statusPanel.isVisible
+      && ocrState.withLock { Set($0.capturedWindowIDs) == [playerWin.id] }, "one silent resize scan realigns the same player")
+  let aligned = resizing.area
+  resetFrames([])
+  resize("grow")
+  // A slow final capture can otherwise land after resetFrames and count against the cancellation check.
+  guard wait(ocrWaitLimit, until: { resizing.resizeTask != nil }) != nil, let scan = resizing.resizeTask else {
+    check(false, "empty automatic scan starts", ocrSummary())
+    return
+  }
+  var finished = false
+  Task { @MainActor in
+    await scan.value
+    finished = true
+  }
+  guard wait(ocrWaitLimit, until: { finished }) != nil else {
+    scan.cancel()
+    check(false, "empty automatic scan finishes", ocrSummary())
+    return
+  }
+  check(
+    ocrState.withLock { $0.calls == ocr.frameCount } && resizing.area == aligned && !manager.statusPanel.isVisible,
+    "empty automatic result keeps proportional coverage", ocrSummary())
+  resetFrames([])
+  resize("grow")
+  resizing.isAdjusting = true
+  spin(0.8)
+  resizing.isAdjusting = false
+  resize("shrink")
+  resizing.isShown = false
+  spin(0.8)
+  check(ocrState.withLock { $0.calls == 0 }, "adjusting and hiding cancel pending scans", ocrSummary())
+  manager.defaultResizeBehavior = .proportional
+  manager.remove(resizing)
+
   // 1. Without screen recording permission, triggering OCR opens the guide and never invokes OCR capture.
+  resetFrames([])
   capture.allowed = false
   sendDetectHotKey()
   spin(0.3)
   check(
     manager.screenCapture.window?.isVisible == true && ocrState.withLock { $0.calls == 0 },
-    "detect hotkey requests screen recording guide before running OCR")
+    "detect hotkey requests screen recording guide before running OCR",
+    "guide=\(manager.screenCapture.window?.isVisible == true), \(ocrSummary())")
   manager.screenCapture.send(.dismissed)
   spin(0.2)
 
@@ -1474,13 +1567,6 @@ private func maskSubtitleFrame(_ image: CGImage, area: RelativeArea) -> CGImage 
   //    detectSubtitles() scans window 2 and replaces the blur on window 2 (behind, minimised, and closed).
   //    Uses stubbed OCR boxes to keep cloud Intel check time well under the job timeout while testing target selection.
   let owner = Int(stand.process.processIdentifier)
-  let stubSubtitleFrames: [[OCRTextBox]] = [
-    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line one")],
-    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line two")],
-    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line three")],
-    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line four")],
-    [OCRTextBox(box: RelativeArea(x: 0.30, y: 0.83, width: 0.40, height: 0.055), text: "Line five")],
-  ]
   func blurCoversWindow(_ windowID: Int) -> Bool {
     guard let active = manager.blurs.first, active.lastPlayerID == windowID, active.panel.isVisible else { return false }
     let list = WindowList.onScreen()
