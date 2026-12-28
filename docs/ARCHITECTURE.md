@@ -13,6 +13,10 @@
 | `AreaEdit` | 拖动和缩放模糊区域时的边界和最小尺寸 |
 | `OverlayStacking` | 模糊该浮在最上面、排在播放器正上方，还是隐藏 |
 | `PlayerTracker` | 窗口列表变化后，哪个才是播放器窗口 |
+| `AppPreferences` | 界面语言选项和首次引导的步骤 |
+| `HotKey` | 快捷键对应的操作、默认组合和冲突检查 |
+| `PeekState` | 合并不同来源的偷看状态，计算散开和合上的弹簧动画 |
+| `WebsiteDomain` | 从网址提取、校验和规范化主机名 |
 | `AppProfileStore` | 优先匹配软件和域名，再按软件匹配，验证版本、区域和重复记录 |
 | `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
@@ -40,6 +44,8 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | 文件 | 负责什么 |
 |---|---|
 | `SubMistApp` | 入口和菜单栏菜单 |
+| `HotKeys` | 注册和保存全局快捷键，处理按下和松开事件 |
+| `SettingsView` | 设置窗口、首次引导、偏好设置和登录时启动 |
 | `BlurManager` | 管理所有模糊，决定多久检查一次窗口，管理新软件的默认样式和各软件的配置 |
 | `BrowserAccess` | 查询自动化权限，通过 Apple Events 读取前窗当前标签页，只返回规范化域名 |
 | `ProfileFile` | 在 Application Support/SubMist/profiles.json 读写本地配置 |
@@ -48,12 +54,15 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | `ToolbarPanel` | 非激活悬停工具栏、调整工具栏和样式面板 |
 | `AdjustPanel` | 调整位置时可以拖动的边框 |
 | `AreaPicker` | 画框 |
-| `ScreenCapturePermission` | 唯一向系统查询和请求权限的地方。手动识别从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，缩放后自动识别只静默检查已有权限 |
+| `ScreenCapturePermission` | 唯一向系统查询和请求录屏权限的地方。手动识别从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，缩放后自动识别只静默检查已有权限 |
 | `ScreenCaptureGuide` | 录屏权限的引导页 |
 | `SubtitleOCR` | 用 ScreenCaptureKit 单窗口多帧截取画面，并用 Vision 精确模式识别字幕，图片与文字只在内存中即时释放 |
 | `DetectionStatusPanel` | 识别中、已对准字幕、没找到字幕或未找到所选语言字幕（遮挡全部 / 再试一次 / 自己画框）的悬浮状态提示 |
 | `PrivateGaussian` | 唯一使用私有 API 的地方 |
 | `WindowList`、`ScreenGeometry` | 读取系统窗口列表，换算两套坐标 |
+| `Localizable.xcstrings`、`InfoPlist.xcstrings` | 中英文界面文字和自动化权限说明 |
+| `SubMist.entitlements` | 声明 Apple Events 自动化权限 |
+| `Assets.xcassets` | 应用图标资源目录 |
 
 **状态放在哪**：全局显示开关和偷看状态在 `BlurManager` 里。新软件沿用用户在“样式”页选的默认值，之后每个 `AppBlur` 单独管理位置、样式、强度和显示开关。画框和调整时，`BlurManager` 把这些值按软件标识写入本地文件。没有标识的软件只在本次运行有效。
 
@@ -80,17 +89,6 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 Safari 用当前标签页，Chrome 系用活动标签页。浏览器在前台、有网站记录且已授权时，每隔两秒在后台查询一次，因此切换标签页后可能短暂沿用上一页的设置。切回时立即刷新现有模糊的层级，不等浏览器回复。只查前窗，同一浏览器仍只跟随一个窗口。查询前后必须是同一扇前窗，已有模糊时还必须是它跟随的窗口。最小化时保留原窗口的模糊，恢复时不用等下一次查询。原生全屏时，若最前面的矮条与紧随其后的播放器左边对齐且等宽，视为播放器的工具栏。画框时单独查询一次，事件超时为 250 毫秒。只在内存里解析 HTTP(S) 地址，丢弃完整地址，不取标题，不保存访问时间或访问顺序。配置按浏览器标识和小写主机名区分，去掉常见的 www 前缀，保留其他子域名。只接受 ASCII 域名（包括已编码的国际化域名），排除 IP、单段主机名和常见本地域名。
 
 Firefox 暂按软件记忆。[Mozilla 的当前网址 AppleScript 支持请求](https://bugzilla.mozilla.org/show_bug.cgi?id=516502) 仍未解决。通过辅助功能读取地址栏需要[另行授权](https://support.apple.com/guide/mac-help/mh43185/mac)，且依赖界面结构，编辑中的地址也可能与当前页面不同。无权限的窗口列表无法可靠取得当前标签页网址。本次只查资料，未实测 Firefox，不申请辅助功能权限。
-
-**M1 剩下的功能放在哪**：
-
-| 任务 | Core | macOS |
-|---|---|---|
-| 全屏里画的框（#38） | `PlayerTracker` | 只在需要时改 `AppBlur` |
-| 快捷键和偷看（#11） | | 新文件 `HotKeys`；`BlurManager` 加偷看状态，`BlurPanel` 做散开和合上 |
-| 悬停工具栏（#28） | 新文件：出现和收回的时机、工具栏位置 | 新文件 `ToolbarPanel`；改 `AdjustPanel`、`AreaPicker` |
-| 菜单和设置（#12） | | 新文件 `SettingsView`；改 `SubMistApp` |
-
-#28 和 #12 都要用 #11 加的状态，所以等它先完成。之后两者都会改的只有翻译文件 `Localizable.xcstrings`，由后合并的那个解决冲突，两边新增的文字都保留。
 
 **怎么跟随窗口**：别的软件的窗口移动时，系统不会通知我们，只能反复查看窗口列表。有变化或鼠标在操作时每秒 60 次，安静 0.4 秒后降到每秒 4 次。
 
