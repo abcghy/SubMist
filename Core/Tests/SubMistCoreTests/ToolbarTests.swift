@@ -20,6 +20,7 @@ private let toolbarSize = Size(width: 260, height: 44)
   // Leaving the bar clears timers completely.
   machine.pointerMoved(
     to: Point(x: 450, y: 1000), at: 0.22, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  #expect(machine.pendingAnchorX == nil)
   #expect(machine.nextDeadline == nil)
   machine.advance(to: 1.0)
   #expect(machine.phase == .idle)
@@ -29,6 +30,7 @@ private let toolbarSize = Size(width: 260, height: 44)
   var machine = ToolbarHoverMachine()
   machine.pointerMoved(
     to: Point(x: 800, y: 900), at: 1.0, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  #expect(machine.pendingAnchorX == 800)
   #expect(machine.nextDeadline == 1.18)
 
   // Slight jitter <= 24 pt preserves the dwell anchor and timer.
@@ -38,10 +40,12 @@ private let toolbarSize = Size(width: 260, height: 44)
 
   machine.advance(to: 1.18)
   #expect(machine.phase == .hint)
+  #expect(machine.pendingAnchorX == 815)
   #expect(machine.nextDeadline == 1.40)
 
   machine.advance(to: 1.40)
   #expect(machine.phase == .visible(anchorX: 815))
+  #expect(machine.pendingAnchorX == nil)
   // Immediately schedules 3 s idle hide while pointer is on the bar.
   #expect(machine.nextDeadline == 4.40)
 }

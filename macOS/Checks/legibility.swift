@@ -196,16 +196,6 @@ private final class BackdropView: NSView {
 @MainActor private func captureToolbarScenes(to path: String, visible: NSRect) {
   let boxW = 640.0
   let boxH = 340.0
-  let backdrop = NSPanel(
-    contentRect: NSRect(x: visible.minX + 40, y: visible.minY + 120, width: boxW, height: boxH),
-    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  let bgView = BackdropView()
-  backdrop.contentView = bgView
-  backdrop.ignoresMouseEvents = true
-  backdrop.orderFrontRegardless()
-
-  let stageRect = Rect(appKit: backdrop.frame)
-  let barRect = Rect(x: stageRect.x + 40, y: stageRect.maxY - 104, width: stageRect.width - 80, height: 76)
   let blurPanel = BlurPanel()
   let toolbar = ToolbarPanel(
     style: .gaussian,
@@ -221,18 +211,33 @@ private final class BackdropView: NSView {
     ("Light scene — Adjust Toolbar", true, ToolbarPanel.Mode.adjust, false),
     ("Dark scene — Adjust Toolbar", false, ToolbarPanel.Mode.adjust, false),
   ] {
+    let backdrop = NSPanel(
+      contentRect: NSRect(x: visible.minX + 40, y: visible.minY + 120, width: boxW, height: boxH),
+      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let bgView = BackdropView()
     bgView.isLight = isLight
-    bgView.needsDisplay = true
+    backdrop.contentView = bgView
+    backdrop.level = .floating
+    backdrop.ignoresMouseEvents = true
+    backdrop.orderFrontRegardless()
+
+    let stageRect = Rect(appKit: backdrop.frame)
+    let barRect = Rect(x: stageRect.x + 40, y: stageRect.maxY - 104, width: stageRect.width - 80, height: 76)
+    spin(0.1)
     blurPanel.cover(barRect, style: .gaussian, strength: .medium)
     blurPanel.level = .floating
     blurPanel.orderFrontRegardless()
+    if mode == .hover {
+      toolbar.prepareHover(bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: barRect.midX)
+      spin(0.4)
+    }
     toolbar.show(mode: mode, bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: barRect.midX)
     spin(0.5)
     toolbar.triggerStylePopoverForCheck(showPopover)
     spin(0.5)
     var ids: [Int] = []
     if showPopover { ids.append(toolbar.popoverPanel.windowNumber) }
-    ids.append(toolbar.panel.windowNumber)
+    ids.append(contentsOf: toolbar.panels.map(\.windowNumber))
     ids.append(blurPanel.windowNumber)
     ids.append(backdrop.windowNumber)
     var p: [UnsafeRawPointer?] = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
@@ -242,8 +247,8 @@ private final class BackdropView: NSView {
     shots.append((label, img))
     toolbar.hide(immediate: true)
     blurPanel.orderOut(nil)
+    backdrop.orderOut(nil)
   }
-  backdrop.orderOut(nil)
 
   let outW = 640
   let rowH = 340 + 20

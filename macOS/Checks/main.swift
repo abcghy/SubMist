@@ -442,10 +442,31 @@ setbuf(stdout, nil)
       mode: mode, bar: bar, screen: screen, playerBounds: side == .inside ? bar : screen,
       anchorX: screen.midX + (side == .above ? -130 : 130))
   }
+  if #available(macOS 26, *) {
+    toolbar.prepareHover(
+      bar: Rect(x: screen.midX - 360, y: screen.midY, width: 720, height: 80),
+      screen: screen, playerBounds: screen, anchorX: screen.midX)
+    spin(0.1)
+    check(
+      !toolbar.isVisible
+        && toolbar.panels.allSatisfy { window in
+          let center = NSPoint(x: window.frame.midX, y: window.frame.midY)
+          return window.isVisible && window.alphaValue > 0 && window.alphaValue <= 0.005
+            && !toolbar.ownWindowIDs.contains(NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0))
+        },
+      "glass warms without intercepting clicks")
+    toolbar.hide()
+    check(toolbar.panels.allSatisfy { !$0.isVisible }, "cancelled dwell orders out every warm window")
+  }
   var firstX: Double?
   for side in [ToolbarSide.above, .below, .inside] {
     show(side)
-    let frame = toolbar.panel.frame
+    let windows = toolbar.panels
+    let initial = windows.map(\.frame)
+    let frame = initial[0]
+    check(
+      windows.count == 3 && Set(windows.map(\.windowNumber)).isSubset(of: toolbar.ownWindowIDs),
+      "all three capsule windows belong to overlay")
     guard let layout = toolbar.placement else {
       check(false, "toolbar has initial placement")
       return
@@ -457,16 +478,26 @@ setbuf(stdout, nil)
     var stable = true
     var intermediate = false
     let finished = wait(3) {
-      stable = stable && frame == toolbar.panel.frame && toolbar.placement == layout && !toolbar.panel.isKeyWindow
+      stable =
+        stable && toolbar.placement == layout
+        && windows.indices.allSatisfy { i in
+          windows[i].frame.size == initial[i].size && !windows[i].isKeyWindow && windows[i].alphaValue == toolbar.motions[i].opacity
+        } && windows[1].frame.midX == initial[1].midX
       intermediate = intermediate || toolbar.motions.contains { $0.opacity > 0 && $0.opacity < 1 }
       return toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 }
     }
     check(finished != nil && stable && intermediate, "continuous entrance without window drift or focus change for \(side)")
     check(
-      frame.width >= layout.frame.width + 60 && frame.height >= layout.frame.height + 2 * (24 + 30),
+      windows.allSatisfy { $0.frame.height >= layout.frame.height + 60 } && initial[0].midX - windows[0].frame.midX > 35
+        && windows[2].frame.midX - initial[2].midX > 28
+        && windows.indices.allSatisfy { i in
+          windows[i].frame.midY - initial[i].midY == (side == .above ? 24 : side == .below ? -24 : 0)
+        },
       "room for travel and shadow on both sides")
     toolbar.hide()
-    check(toolbar.panel.isVisible && !toolbar.isVisible && wait(2) { !toolbar.panel.isVisible } != nil, "animated dismissal removes panel")
+    check(
+      toolbar.panel.isVisible && !toolbar.isVisible && wait(2) { windows.allSatisfy { !$0.isVisible } } != nil,
+      "animated dismissal removes panel")
   }
   toolbar.accessibilityForCheck = (false, true)
   show(.above)
@@ -485,7 +516,7 @@ setbuf(stdout, nil)
     "reopening retains exit velocity")
   check(wait(2) { toolbar.motions.allSatisfy { $0.isSettled } } != nil && toolbar.panel.isVisible, "no delayed orderOut after reopening")
   toolbar.setStylePopoverOpen(true)
-  check(toolbar.popoverMotion.opacity == 0 && wait(2) { midFlight(toolbar.popoverMotion) } != nil, "popover starts hidden and scales in")
+  check(toolbar.popoverMotion.opacity == 0 && wait(2) { midFlight(toolbar.popoverMotion) } != nil, "popover starts hidden and fades in")
   toolbar.setStylePopoverOpen(false)
   check(wait(2) { toolbar.popoverMotion.spring.velocity < 0 && toolbar.popoverMotion.opacity > 0 } != nil, "popover reverses in flight")
   toolbar.setStylePopoverOpen(true)
@@ -499,11 +530,22 @@ setbuf(stdout, nil)
   check(
     wait(2) { !outgoing.isVisible && !toolbar.popoverPanel.isVisible && toolbar.motions[0].isSettled } != nil,
     "mode switch removes outgoing windows")
+  let controls = toolbar.panels
+  toolbar.show(
+    mode: .adjust, bar: Rect(x: screen.midX - 360, y: screen.midY, width: 720, height: 80),
+    screen: screen, playerBounds: screen, anchorX: nil, adjustNotice: "Notice")
+  check(
+    controls.count == 2 && toolbar.panels.count == 3
+      && toolbar.panels.allSatisfy { $0.isVisible && toolbar.ownWindowIDs.contains($0.windowNumber) },
+    "adjust notice has its own window")
+  let notice = toolbar.panel
+  show(.above, mode: .adjust)
+  check(!notice.isVisible && toolbar.panels == controls, "removing the notice keeps the two controls")
   toolbar.accessibilityForCheck = (true, true)
   show(.above)
   toolbar.setStylePopoverOpen(true)
   check(
-    toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 } && toolbar.popoverMotion.scale == 1,
+    toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 } && toolbar.popoverMotion.opacity == 1,
     "reduce motion skips delay and spring")
   toolbar.hide()
   check(!toolbar.panel.isVisible && !toolbar.popoverPanel.isVisible, "reduce motion removes panels synchronously")
@@ -525,6 +567,11 @@ setbuf(stdout, nil)
   let manager = BlurManager(screenCapture: makePermission(), defaults: defaults)
   let screen = NSScreen.screens[0].frame
   let player = Stand(screen.maxX - 900, 160, 800, 450, "player")
+  // orderFrontRegardless alone can leave another app above the stand-in when the picker closes.
+  player.send("front")
+  check(
+    wait(2) { NSWorkspace.shared.frontmostApplication?.processIdentifier == player.process.processIdentifier } != nil,
+    "player is foreground before drawing")
   spin(0.6)  // windows grow while they open
 
   // Drawing
@@ -785,10 +832,15 @@ setbuf(stdout, nil)
     let hitRight = hitWindow(corePoint: Point(x: tb.maxX + 8, y: tb.midY))
     let hitBelowBarTop = hitWindow(corePoint: Point(x: tb.midX, y: hoverArea.y + 4))
     let hitGroupGap = hitWindow(corePoint: Point(x: group1.maxX + 4, y: tb.midY))
-    check(
-      abs(Double(blur.toolbarPanel.panel.frame.width) - (tb.width + 2 * ToolbarPanel.horizontalBleed)) < 2,
-      "toolbar panel frame width matches computed layout after mode switch",
-      "panel:\(blur.toolbarPanel.panel.frame.width) layout:\(tb.width)")
+    let capsules = blur.toolbarPanel.panels
+    let width = capsules.reduce(16.0) { $0 + $1.frame.width - 2 * ToolbarPanel.horizontalBleed }
+    check(abs(width - tb.width) < 2, "capsule widths and gaps match layout after mode switch")
+    for window in capsules {
+      check(
+        hitWindow(corePoint: Point(x: window.frame.midX, y: tb.midY)) == window.windowNumber, "each capsule receives clicks at its center")
+    }
+    let secondGap = capsules[2].frame.minX + ToolbarPanel.horizontalBleed - 4
+    check(hitWindow(corePoint: Point(x: secondGap, y: tb.midY)) == playerWindowID, "second gap passes clicks to player")
     check(
       hitPeekBtn == blur.toolbarPanel.panel.windowNumber,
       "clicking a toolbar button lands on the toolbar panel",
@@ -848,6 +900,7 @@ setbuf(stdout, nil)
     mouse(.leftMouseDown, blur.toolbarPanel.panel, pt)
     spin(0.05)
     check(manager.isPeeking && wait(0.8) { panel.peekVisibility == 0 } != nil, "holding peek button opens blur (\(label))")
+    check(wait(0.6) { blur.toolbarPanel.panels.map(\.alphaValue) == [1, 0.35, 0.35] } != nil, "peek dims only the other windows")
     mouse(.leftMouseUp, blur.toolbarPanel.panel, pt)
     spin(0.05)
     check(!manager.isPeeking && wait(1.0) { panel.peekVisibility == 1 } != nil, "releasing peek button closes blur (\(label))")

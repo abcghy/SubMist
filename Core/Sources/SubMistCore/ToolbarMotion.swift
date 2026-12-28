@@ -12,10 +12,6 @@ public struct ToolbarMotion: Sendable, Equatable {
   public var opacity: Double {
     min(1, max(0, spring.value * (kind == .popover ? 1.3 : 1.25) - 0.1))
   }
-  public var scale: Double {
-    1 - (1 - spring.value) * (kind == .popover ? 0.4 : 0.1)
-  }
-
   public func offsetY(side: ToolbarSide) -> Double {
     let distance = kind == .popover ? 10.0 : 24.0
     switch side {
@@ -25,9 +21,10 @@ public struct ToolbarMotion: Sendable, Equatable {
     }
   }
 
-  public func offsetX(centerFromRow: Double) -> Double {
-    // Contract the row in proportion to capsule scale so adjacent glass surfaces stay apart.
-    centerFromRow * (scale - 1)
+  /// The middle capsule stays on its vertical axis even when the outer widths differ.
+  public func frame(resting: Rect, pivotX: Double, side: ToolbarSide) -> Rect {
+    let dx = (spring.value - 1) * (resting.midX - pivotX) * 0.35
+    return Rect(x: resting.x + dx, y: resting.y + offsetY(side: side), width: resting.width, height: resting.height)
   }
 
   public mutating func present(_ visible: Bool, index: Int = 0, swapping: Bool = false, immediate: Bool = false) {

@@ -41,6 +41,8 @@ public struct ToolbarHoverMachine: Equatable, Sendable {
 
   public init() {}
 
+  public var pendingAnchorX: Double? { showDeadline == nil ? nil : lastPointer?.x }
+
   /// Earliest timestamp when `advance(to:)` should next be called, or nil when completely idle.
   public var nextDeadline: Double? {
     [hintDeadline, showDeadline, leaveHideDeadline, idleHideDeadline].compactMap { $0 }.min()

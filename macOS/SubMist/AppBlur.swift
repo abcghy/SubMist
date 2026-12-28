@@ -441,12 +441,13 @@ final class AppBlur: Identifiable {
   private func applyHoverPhase() {
     guard !isAdjusting, !isScanning else { return }
     switch hoverMachine.phase {
-    case .idle:
-      panel.setHintOpacity(0)
-      toolbarPanel.hide()
-    case .hint:
-      panel.setHintOpacity(0.45)
-      toolbarPanel.hide()
+    case .idle, .hint:
+      panel.setHintOpacity(hoverMachine.phase == .hint ? 0.45 : 0)
+      if let anchorX = hoverMachine.pendingAnchorX {
+        toolbarPanel.prepareHover(bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: anchorX)
+      } else {
+        toolbarPanel.hide()
+      }
     case .visible(let anchorX):
       let screen = screenForToolbar()
       let estimatedSize = Size(width: 280, height: ToolbarLayout.toolbarHeight)

@@ -36,11 +36,9 @@ final class ToolbarPanel {
   private let hover = ToolbarRow(mode: .hover)
   private let adjust = ToolbarRow(mode: .adjust)
   private var row: ToolbarRow { model.mode == .hover ? hover : adjust }
-  // Each mode keeps its own measured host and origin while the other one exits.
-  private let hoverPanel = NonActivatingPanel(levelOffset: 2)
-  private let adjustPanel = NonActivatingPanel(levelOffset: 2)
-  var panel: NonActivatingPanel { model.mode == .hover ? hoverPanel : adjustPanel }
-  private var rows: [(ToolbarRow, NonActivatingPanel)] { [(hover, hoverPanel), (adjust, adjustPanel)] }
+  var panels: [NonActivatingPanel] { row.panels }
+  var panel: NonActivatingPanel { panels[0] }
+  private var dim = SpringValue(value: 1)
   var accessibilityForCheck: (motion: Bool, transparency: Bool)? {
     get { model.accessibilityForCheck }
     set { model.accessibilityForCheck = newValue }
@@ -87,7 +85,7 @@ final class ToolbarPanel {
       x: placement.frame.x + local.minX, y: placement.frame.y + local.minY, width: local.width, height: local.height)
   }
   var ownWindowIDs: Set<Int> {
-    var ids: Set<Int> = [hoverPanel.windowNumber, adjustPanel.windowNumber, popoverPanel.windowNumber, tooltipPanel.windowNumber]
+    var ids: Set<Int> = Set((hover.windows + adjust.windows + [popoverPanel, tooltipPanel]).map(\.windowNumber))
     ids.remove(-1)
     return ids
   }
@@ -108,7 +106,7 @@ final class ToolbarPanel {
           setStylePopoverOpen(false)
         }
         hideTooltip()
-        model.isPeeking = peeking
+        setPeeking(peeking)
         callbacks.onPeekChange(peeking)
       },
       onAdjust: { [weak self] in
@@ -154,11 +152,11 @@ final class ToolbarPanel {
         model.strength = strength
         callbacks.onStrengthChange(strength)
       },
-      onTooltipHover: { [weak self] title, localRect in
+      onTooltipHover: { [weak self] index, title, localRect in
         guard let self else { return }
         let screenRect = localRect.flatMap { rect in
           self.placement.map {
-            Rect(x: $0.frame.x + rect.minX, y: $0.frame.y + rect.minY, width: rect.width, height: rect.height)
+            Rect(x: $0.frame.x + self.row.origins[index] + rect.minX, y: $0.frame.y + rect.minY, width: rect.width, height: rect.height)
           }
         }
         self.scheduleTooltip(title: title, buttonRect: screenRect)
@@ -177,11 +175,12 @@ final class ToolbarPanel {
       }
     )
 
-    for (row, window) in rows {
-      let host = FirstMouseHostingView(rootView: ToolbarContentView(model: model, row: row))
-      // With no sizing options fittingSize can be zero until after the first visible frame.
-      host.sizingOptions = [.intrinsicContentSize]
-      window.contentView = host
+    for row in [hover, adjust] {
+      for i in row.windows.indices {
+        let host = FirstMouseHostingView(rootView: ToolbarContentView(model: model, mode: row.mode, index: i))
+        host.sizingOptions = [.intrinsicContentSize]
+        row.windows[i].contentView = host
+      }
     }
 
     let popoverHost = FirstMouseHostingView(rootView: StylePopoverView(model: model))
@@ -192,21 +191,42 @@ final class ToolbarPanel {
     tooltipPanel.contentView = tooltipHost
   }
 
+  private func setPeeking(_ peeking: Bool) {
+    guard peeking != model.isPeeking else { return }
+    model.isPeeking = peeking
+    dim.setTarget(peeking ? 0.35 : 1, duration: 0.20, bounce: 0, reducedMotion: model.reduceMotion)
+    updateAnimation()
+  }
+
   /// Synchronizes shared style/strength and accessibility state from `BlurManager`.
   func sync(style: BlurStyle, strength: BlurStrength, isPeeking: Bool) {
     let styleChanged = model.style != style
     model.style = style
     model.strength = strength
-    model.isPeeking = isPeeking
     model.refreshAccessibility()
+    setPeeking(isPeeking)
     if styleChanged && model.isStylePopoverOpen {
       repositionPopover()
     }
   }
 
+  // Let regular glass sample the player during dwell, before its first visible frame.
+  func prepareHover(bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double) {
+    guard model.usesAdaptiveGlass, !isVisible, hover.settled else { return }
+    if hover.width == 0 { hover.measure(hasNotice: false) }
+    let layout = ToolbarLayout.compute(
+      bar: bar, toolbarSize: Size(width: hover.width, height: ToolbarLayout.toolbarHeight),
+      screen: screen, playerBounds: playerBounds, anchorX: anchorX)
+    if hover.preparing && hover.layout == layout { return }
+    hover.layout = layout
+    hover.preparing = true
+    hover.render(dim: 1)
+  }
+
   /// Shows or repositions the toolbar for `mode` around `bar` within `screen`.
   func show(mode: Mode, bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?, adjustNotice: String? = nil) {
     model.refreshAccessibility()
+    hover.preparing = false
     let swapping = model.mode != mode && model.isPresented
     if model.mode != mode {
       setStylePopoverOpen(false)
@@ -216,29 +236,22 @@ final class ToolbarPanel {
     }
     if mode == .adjust && model.adjustNotice != adjustNotice {
       model.adjustNotice = adjustNotice
-      // Force synchronous measurement even on systems with deferred observation.
-      (panel.contentView as? FirstMouseHostingView<ToolbarContentView>)?.rootView = ToolbarContentView(model: model, row: row)
+      (adjust.windows[0].contentView as? FirstMouseHostingView<ToolbarContentView>)?.rootView =
+        ToolbarContentView(model: model, mode: .adjust, index: 0)
       row.width = 0
     }
     lastScreen = screen
     lastAnchorX = anchorX
-    if row.width == 0, let host = panel.contentView {
-      host.layoutSubtreeIfNeeded()
-      row.width = (host.fittingSize.width - Self.horizontalBleed * 2).rounded(.up)
-    }
+    if row.width == 0 { row.measure(hasNotice: model.adjustNotice != nil) }
     let size = Size(width: row.width, height: ToolbarLayout.toolbarHeight)
     let computed = ToolbarLayout.compute(bar: bar, toolbarSize: size, screen: screen, playerBounds: playerBounds, anchorX: anchorX)
     placement = computed
-    row.side = computed.side
-    let frame = computed.frame.appKit.insetBy(dx: -Self.horizontalBleed, dy: -Self.verticalBleed)
-    if panel.frame != frame { panel.setFrame(frame, display: true) }
+    row.layout = computed
     if !model.isPresented || swapping {
       model.isPresented = true
       row.present(true, swapping: swapping, immediate: model.reduceMotion)
-      panel.contentView?.layoutSubtreeIfNeeded()
-      if !panel.isVisible { panel.orderFrontRegardless() }
-      updateAnimation()
     }
+    updateAnimation()
     if model.isStylePopoverOpen {
       repositionPopover()
     }
@@ -259,7 +272,8 @@ final class ToolbarPanel {
       isHoldingOwnPeekButton = false
       callbacks.onPeekChange(false)
     }
-    guard model.isPresented || immediate else { return }
+    guard model.isPresented || immediate || hover.preparing else { return }
+    hover.preparing = false
     model.refreshAccessibility()
     model.isPresented = false
     for row in [hover, adjust] {
@@ -289,6 +303,7 @@ final class ToolbarPanel {
     model.refreshAccessibility()
     if model.reduceMotion {
       for row in [hover, adjust] { row.present(row.presented, immediate: true) }
+      dim.snap(to: dim.target)
       model.popoverMotion.present(model.isStylePopoverOpen, immediate: true)
       updateAnimation()
       return
@@ -298,17 +313,17 @@ final class ToolbarPanel {
     for row in [hover, adjust] where !row.settled {
       for i in row.motions.indices { row.motions[i].step(dt: dt) }
     }
+    dim.step(dt: dt)
     if !popoverMotion.isSettled { model.popoverMotion.step(dt: dt) }
     updateAnimation()
   }
 
   private func updateAnimation() {
-    for (row, window) in rows where !row.presented && window.isVisible && row.motions.allSatisfy({ $0.opacity == 0 }) {
-      window.orderOut(nil)
-      row.present(false, immediate: true)
-    }
+    hover.render(dim: dim.value)
+    adjust.render(dim: 1)
     if !model.isPresented && !panel.isVisible { placement = nil }
     if popoverPanel.isVisible {
+      positionPopoverWindow()
       popoverPanel.alphaValue = popoverMotion.opacity
       if !model.isStylePopoverOpen && popoverMotion.opacity == 0 {
         popoverPanel.orderOut(nil)
@@ -316,7 +331,7 @@ final class ToolbarPanel {
         model.popoverMotion.present(false, immediate: true)
       }
     }
-    if hover.settled && adjust.settled && popoverMotion.isSettled {
+    if hover.settled && adjust.settled && popoverMotion.isSettled && dim.isSettled {
       link?.invalidate()
       link = nil
       timestamp = nil
@@ -340,7 +355,7 @@ final class ToolbarPanel {
     let size = Size(width: Self.popoverWidth, height: height)
     let styleCenterX: Double =
       if let local = model.styleButtonLocalRect {
-        placement.frame.x + local.midX
+        placement.frame.x + hover.origins[1] + local.midX
       } else {
         placement.frame.midX
       }
@@ -348,12 +363,16 @@ final class ToolbarPanel {
       size: size, toolbar: placement, anchorButtonCenterX: styleCenterX, screen: screen)
     popoverPlacementFrame = result.frame
     model.popoverOpensBelow = result.opensBelow
-    model.popoverAnchorFraction = max(0.1, min(0.9, (styleCenterX - result.frame.x) / max(1, result.frame.width)))
+    positionPopoverWindow()
+  }
 
-    let windowFrame = result.frame.appKit.insetBy(dx: -Self.popoverBleed, dy: -Self.popoverBleed)
-    if popoverPanel.frame != windowFrame {
-      popoverPanel.setFrame(windowFrame, display: true)
-    }
+  private func positionPopoverWindow() {
+    guard let frame = popoverPlacementFrame else { return }
+    let dy = popoverMotion.offsetY(side: model.popoverOpensBelow ? .below : .above)
+    var target = frame.appKit.insetBy(dx: -Self.popoverBleed, dy: -Self.popoverBleed)
+    target.origin.x.round()
+    target.origin.y = (target.origin.y - dy).rounded()
+    if popoverPanel.frame != target { popoverPanel.setFrame(target, display: true) }
   }
 
   private func scheduleTooltip(title: String?, buttonRect: Rect?) {
@@ -436,7 +455,7 @@ private struct ToolbarActions {
   var onDone: () -> Void = {}
   var onStyleChange: (BlurStyle) -> Void = { _ in }
   var onStrengthChange: (BlurStrength) -> Void = { _ in }
-  var onTooltipHover: (String?, CGRect?) -> Void = { _, _ in }
+  var onTooltipHover: (Int, String?, CGRect?) -> Void = { _, _, _ in }
   var onStyleButtonFrame: (CGRect) -> Void = { _ in }
   var onPeekButtonFrame: (CGRect) -> Void = { _ in }
   var onFirstGroupFrame: (CGRect) -> Void = { _ in }
@@ -451,7 +470,6 @@ private final class ToolbarViewModel {
   var isPeeking = false
   var isStylePopoverOpen = false
   var popoverOpensBelow = false
-  var popoverAnchorFraction = 0.5
   var style: BlurStyle
   var strength: BlurStrength
   var tooltipText: String?
@@ -503,59 +521,108 @@ private final class ToolbarViewModel {
 
 // MARK: - Toolbar SwiftUI Content
 
-@MainActor @Observable
+@MainActor
 private final class ToolbarRow {
   let mode: ToolbarPanel.Mode
+  let windows = (0..<3).map { _ in NonActivatingPanel(levelOffset: 2) }
+  private var indices = 0..<3
+  var panels: [NonActivatingPanel] { Array(windows[indices]) }
   var width = 0.0
-  var side: ToolbarSide = .above
+  var origins = [0.0, 0, 0]
+  private var widths = [0.0, 0, 0]
+  var layout: ToolbarLayout?
   var motions = Array(repeating: ToolbarMotion(), count: 3)
+  var preparing = false
   var presented = false
   var settled: Bool { motions.allSatisfy(\.isSettled) }
 
   init(mode: ToolbarPanel.Mode) { self.mode = mode }
 
+  func measure(hasNotice: Bool) {
+    indices = mode == .adjust && !hasNotice ? 1..<3 : 0..<3
+    if !indices.contains(0) { windows[0].orderOut(nil) }
+    width = 0
+    for i in indices {
+      let host = windows[i].contentView!
+      host.layoutSubtreeIfNeeded()
+      widths[i] = (host.fittingSize.width - ToolbarPanel.horizontalBleed * 2).rounded(.up)
+      origins[i] = width
+      width += widths[i] + 8
+    }
+    width -= 8
+  }
+
+  func render(dim: Double) {
+    guard let layout else { return }
+    if !preparing && !presented && motions.allSatisfy({ $0.opacity == 0 }) {
+      for window in windows where window.isVisible { window.orderOut(nil) }
+      present(false, immediate: true)
+      self.layout = nil
+      return
+    }
+    let pivot = indices.count == 3 ? origins[1] + widths[1] / 2 : width / 2
+    for i in indices {
+      let window = windows[i]
+      let motion = motions[i]
+      let resting = Rect(x: layout.frame.x + origins[i], y: layout.frame.y, width: widths[i], height: layout.frame.height)
+      let position = preparing ? resting : motion.frame(resting: resting, pivotX: layout.frame.x + pivot, side: layout.side)
+      let rect = Rect(x: position.x.rounded(), y: position.y.rounded(), width: position.width, height: position.height)
+      let target = rect.appKit.insetBy(dx: -ToolbarPanel.horizontalBleed, dy: -ToolbarPanel.verticalBleed)
+      if target.size != window.frame.size {
+        window.setFrame(target, display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
+      } else if target.origin != window.frame.origin {
+        window.setFrameOrigin(target.origin)
+      }
+      // One alpha step keeps backdrop adaptation live but stays below the hit threshold.
+      // Toggling ignoresMouseEvents back to false makes the transparent margins intercept clicks.
+      window.alphaValue = preparing ? 1.0 / 255 : motion.opacity * (i == 0 ? 1 : dim)
+      if !window.isVisible { window.orderFrontRegardless() }
+    }
+  }
+
   func present(_ visible: Bool, swapping: Bool = false, immediate: Bool) {
     presented = visible
-    for i in motions.indices { motions[i].present(visible, index: i, swapping: swapping, immediate: immediate) }
+    for i in motions.indices {
+      motions[i].present(visible, index: max(0, i - indices.lowerBound), swapping: swapping, immediate: immediate)
+    }
   }
 }
 
 private struct ToolbarContentView: View {
   @Bindable var model: ToolbarViewModel
-  let row: ToolbarRow
+  let mode: ToolbarPanel.Mode
+  let index: Int
 
   var body: some View {
-    HStack(spacing: 8) {
-      if row.mode == .hover { hoverGroups } else { adjustGroups }
+    Group {
+      if mode == .hover { hoverGroups } else { adjustGroups }
     }
+    .padding(4)
+    .frame(height: 44)
+    .modifier(SurfaceChromeModifier(cornerRadius: 22, reduceTransparency: model.reduceTransparency))
+    .background(ToolbarLocalFrameReader { if mode == .hover && index == 0 { model.actions.onFirstGroupFrame($0) } })
+    .allowsHitTesting(model.isPresented && model.mode == mode)
     .coordinateSpace(name: "toolbar")
     .padding(.horizontal, ToolbarPanel.horizontalBleed)
     .padding(.vertical, ToolbarPanel.verticalBleed)
-    .allowsHitTesting(row.presented)
     .fixedSize()
   }
 
   @ViewBuilder
   private var hoverGroups: some View {
     // Group 1: Hold to Peek
-    ToolbarGroupCapsule(
-      index: 0, row: row, dimmed: false,
-      reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-    ) {
+    if index == 0 {
       HoldToPeekButton(
-        isActive: model.isPeeking, reduceMotion: model.reduceMotion,
+        isActive: model.isPeeking,
         usesAdaptiveGlass: model.usesAdaptiveGlass,
         onPeekChange: { model.actions.onPeekChange($0) },
         onLocalRect: { model.actions.onPeekButtonFrame($0) }
       )
     }
-    .background(ToolbarLocalFrameReader { model.actions.onFirstGroupFrame($0) })
 
     // Group 2: Adjust Position + Rescan Subtitles + Style
-    ToolbarGroupCapsule(
-      index: 1, row: row, dimmed: model.isPeeking,
-      reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-    ) {
+    if index == 1 {
       HStack(spacing: 4) {
         ToolbarIconButton(
           symbol: "arrow.up.and.down.and.arrow.left.and.right",
@@ -563,7 +630,7 @@ private struct ToolbarContentView: View {
           isSelected: false,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onAdjust() },
-          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+          onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) }
         )
         ToolbarIconButton(
           symbol: "text.viewfinder",
@@ -571,7 +638,7 @@ private struct ToolbarContentView: View {
           isSelected: false,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onDetectSubtitles() },
-          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+          onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) }
         )
         ToolbarIconButton(
           symbol: "slider.horizontal.3",
@@ -579,46 +646,35 @@ private struct ToolbarContentView: View {
           isSelected: model.isStylePopoverOpen,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onToggleStyle() },
-          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) },
+          onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) },
           onLocalRect: { model.actions.onStyleButtonFrame($0) }
         )
       }
     }
 
     // Group 3: Close (hides blur for this app, preserving position)
-    ToolbarGroupCapsule(
-      index: 2, row: row, dimmed: model.isPeeking,
-      reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-    ) {
+    if index == 2 {
       ToolbarIconButton(
         symbol: "xmark",
         title: String(localized: "Close"),
         isSelected: false,
         usesAdaptiveGlass: model.usesAdaptiveGlass,
         action: { model.actions.onClose() },
-        onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+        onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) }
       )
     }
   }
 
   @ViewBuilder
   private var adjustGroups: some View {
-    if let notice = model.adjustNotice {
-      ToolbarGroupCapsule(
-        index: 0, row: row, dimmed: false,
-        reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-      ) {
-        Text(notice)
-          .font(.system(size: 13, weight: .regular))
-          .fixedSize()
-          .padding(.horizontal, 12)
-      }
+    if index == 0, let notice = model.adjustNotice {
+      Text(notice)
+        .font(.system(size: 13, weight: .regular))
+        .fixedSize()
+        .padding(.horizontal, 12)
     }
 
-    ToolbarGroupCapsule(
-      index: model.adjustNotice == nil ? 0 : 1, row: row, dimmed: false,
-      reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-    ) {
+    if index == 1 {
       HStack(spacing: 4) {
         ToolbarIconButton(
           symbol: "rectangle.dashed",
@@ -626,7 +682,7 @@ private struct ToolbarContentView: View {
           isSelected: false,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onRedraw() },
-          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+          onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) }
         )
         ToolbarIconButton(
           symbol: "arrow.counterclockwise",
@@ -634,15 +690,12 @@ private struct ToolbarContentView: View {
           isSelected: false,
           usesAdaptiveGlass: model.usesAdaptiveGlass,
           action: { model.actions.onResetDefault() },
-          onHoverRect: { title, rect in model.actions.onTooltipHover(title, rect) }
+          onHoverRect: { title, rect in model.actions.onTooltipHover(index, title, rect) }
         )
       }
     }
 
-    ToolbarGroupCapsule(
-      index: model.adjustNotice == nil ? 1 : 2, row: row, dimmed: false,
-      reduceMotion: model.reduceMotion, reduceTransparency: model.reduceTransparency
-    ) {
+    if index == 2 {
       Button {
         model.actions.onDone()
       } label: {
@@ -653,38 +706,9 @@ private struct ToolbarContentView: View {
           .frame(height: 36)
           .background(Capsule().fill(Color(red: 0.04, green: 0.435, blue: 0.88)))
       }
-      .buttonStyle(PressScaleButtonStyle(reduceMotion: model.reduceMotion))
+      .buttonStyle(.plain)
       .accessibilityLabel(Text("Done"))
     }
-  }
-}
-
-private struct ToolbarGroupCapsule<Content: View>: View {
-  let index: Int
-  let row: ToolbarRow
-  @State private var center = 0.0
-  let dimmed: Bool
-  let reduceMotion: Bool
-  let reduceTransparency: Bool
-  @ViewBuilder let content: () -> Content
-
-  private var dimAnimation: Animation? {
-    reduceMotion ? nil : .smooth(duration: 0.20)
-  }
-
-  var body: some View {
-    // Separate glass surfaces keep the staggered capsules from merging at the 8 pt gaps.
-    let motion = row.motions[index]
-    content()
-      .padding(4)
-      .frame(height: 44)
-      .modifier(SurfaceChromeModifier(cornerRadius: 22, reduceTransparency: reduceTransparency))
-      .opacity(dimmed ? 0.35 : 1)
-      .animation(dimAnimation, value: dimmed)
-      .scaleEffect(motion.scale)
-      .offset(x: motion.offsetX(centerFromRow: center - row.width / 2), y: motion.offsetY(side: row.side))
-      .opacity(motion.opacity)
-      .background(ToolbarLocalFrameReader { center = $0.midX })
   }
 }
 
@@ -719,7 +743,6 @@ private struct SurfaceChromeModifier: ViewModifier {
 
 private struct HoldToPeekButton: View {
   let isActive: Bool
-  let reduceMotion: Bool
   let usesAdaptiveGlass: Bool
   let onPeekChange: (Bool) -> Void
   let onLocalRect: (CGRect) -> Void
@@ -744,7 +767,6 @@ private struct HoldToPeekButton: View {
     .frame(height: 36)
     .background(Capsule().fill(isHovering || isActive ? hoverFill : .clear))
     .background(ToolbarLocalFrameReader(onUpdate: onLocalRect))
-    .scaleEffect(!reduceMotion && isPressing ? 0.96 : 1.0)
     .contentShape(Capsule())
     .onHover { isHovering = $0 }
     .gesture(
@@ -799,7 +821,7 @@ private struct ToolbarIconButton: View {
         .background(Circle().fill(isHovering || isSelected ? hoverFill : .clear))
         .contentShape(Circle())
     }
-    .buttonStyle(PressScaleButtonStyle(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+    .buttonStyle(.plain)
     .background(
       ToolbarLocalFrameReader { rect in
         localRect = rect
@@ -814,17 +836,7 @@ private struct ToolbarIconButton: View {
   }
 }
 
-private struct PressScaleButtonStyle: ButtonStyle {
-  let reduceMotion: Bool
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1.0)
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
-  }
-}
-
-/// Measures a control's resting frame inside the `"toolbar"` coordinate space (unaffected by slide-in offset or scale).
+/// Measures the control inside its own capsule, excluding window margins.
 private struct ToolbarLocalFrameReader: View {
   let onUpdate: (CGRect) -> Void
 
@@ -862,10 +874,6 @@ private struct StylePopoverView: View {
     case .medium: String(localized: "Medium")
     case .strong: String(localized: "Strong")
     }
-  }
-
-  private var anchorPoint: UnitPoint {
-    UnitPoint(x: model.popoverAnchorFraction, y: model.popoverOpensBelow ? 0 : 1)
   }
 
   var body: some View {
@@ -929,8 +937,6 @@ private struct StylePopoverView: View {
     .padding(.horizontal, 16)
     .frame(width: 256, height: showSlider ? 128 : 82, alignment: .center)
     .modifier(SurfaceChromeModifier(cornerRadius: 22, reduceTransparency: model.reduceTransparency))
-    .scaleEffect(model.popoverMotion.scale, anchor: anchorPoint)
-    .offset(y: model.popoverMotion.offsetY(side: model.popoverOpensBelow ? .below : .above))
   }
 
   private var segmentTrackFill: Color {
