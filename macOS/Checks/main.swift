@@ -427,6 +427,88 @@ setbuf(stdout, nil)
 
 }
 
+@MainActor func checkToolbarMotion() {
+  let toolbar = ToolbarPanel(
+    style: .gaussian, strength: .medium,
+    callbacks: .init(
+      onPeekChange: { _ in }, onAdjust: {}, onClose: {}, onRedraw: {}, onResetDefault: {}, onDone: {},
+      onStyleChange: { _ in }, onStrengthChange: { _ in }, onPopoverVisibilityChange: { _ in }))
+  let screen = Rect(appKit: NSScreen.screens[0].visibleFrame)
+  toolbar.accessibilityForCheck = (false, false)
+  defer { toolbar.hide(immediate: true) }
+  func show(_ side: ToolbarSide, mode: ToolbarPanel.Mode = .hover) {
+    let bar = Rect(x: screen.midX - 360, y: side == .above ? screen.midY : screen.y + 32, width: 720, height: 80)
+    toolbar.show(
+      mode: mode, bar: bar, screen: screen, playerBounds: side == .inside ? bar : screen,
+      anchorX: screen.midX + (side == .above ? -130 : 130))
+  }
+  var firstX: Double?
+  for side in [ToolbarSide.above, .below, .inside] {
+    show(side)
+    let frame = toolbar.panel.frame
+    guard let layout = toolbar.placement else {
+      check(false, "toolbar has initial placement")
+      return
+    }
+    check(
+      layout.side == side && layout.frame.width > 240 && toolbar.motions.allSatisfy { $0.opacity == 0 },
+      "measured hidden first frame for \(side)")
+    if let firstX { check(frame.midX > firstX + 200, "reopening follows new horizontal anchor") } else { firstX = frame.midX }
+    var stable = true
+    var intermediate = false
+    let finished = wait(3) {
+      stable = stable && frame == toolbar.panel.frame && toolbar.placement == layout && !toolbar.panel.isKeyWindow
+      intermediate = intermediate || toolbar.motions.contains { $0.opacity > 0 && $0.opacity < 1 }
+      return toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 }
+    }
+    check(finished != nil && stable && intermediate, "continuous entrance without window drift or focus change for \(side)")
+    check(
+      frame.width >= layout.frame.width + 60 && frame.height >= layout.frame.height + 2 * (24 + 30),
+      "room for travel and shadow on both sides")
+    toolbar.hide()
+    check(toolbar.panel.isVisible && !toolbar.isVisible && wait(2) { !toolbar.panel.isVisible } != nil, "animated dismissal removes panel")
+  }
+  toolbar.accessibilityForCheck = (false, true)
+  show(.above)
+  func midFlight(_ motion: ToolbarMotion) -> Bool { motion.opacity > 0.15 && motion.opacity < 0.85 }
+  check(wait(2) { midFlight(toolbar.motions[0]) } != nil, "opaque toolbar enters progressively")
+  let entering = toolbar.motions[0].spring
+  toolbar.hide()
+  check(
+    toolbar.motions[0].spring.value == entering.value && toolbar.motions[0].spring.velocity == entering.velocity,
+    "dismissal retains entrance velocity")
+  check(wait(2) { toolbar.motions[0].spring.velocity < 0 && toolbar.motions[0].opacity > 0 } != nil, "toolbar reverses before disappearing")
+  let exiting = toolbar.motions[0].spring
+  show(.above)
+  check(
+    toolbar.motions[0].spring.value == exiting.value && toolbar.motions[0].spring.velocity == exiting.velocity,
+    "reopening retains exit velocity")
+  check(wait(2) { toolbar.motions.allSatisfy { $0.isSettled } } != nil && toolbar.panel.isVisible, "no delayed orderOut after reopening")
+  toolbar.setStylePopoverOpen(true)
+  check(toolbar.popoverMotion.opacity == 0 && wait(2) { midFlight(toolbar.popoverMotion) } != nil, "popover starts hidden and scales in")
+  toolbar.setStylePopoverOpen(false)
+  check(wait(2) { toolbar.popoverMotion.spring.velocity < 0 && toolbar.popoverMotion.opacity > 0 } != nil, "popover reverses in flight")
+  toolbar.setStylePopoverOpen(true)
+  check(
+    wait(2) { toolbar.popoverMotion.isSettled } != nil && toolbar.popoverPanel.isVisible && !toolbar.popoverPanel.isKeyWindow,
+    "popover survives interruption without taking focus")
+  let outgoing = toolbar.panel
+  show(.above, mode: .adjust)
+  check(
+    outgoing.isVisible && toolbar.panel !== outgoing && toolbar.motions[0].opacity == 0, "adjust enters separately from outgoing hover row")
+  check(
+    wait(2) { !outgoing.isVisible && !toolbar.popoverPanel.isVisible && toolbar.motions[0].isSettled } != nil,
+    "mode switch removes outgoing windows")
+  toolbar.accessibilityForCheck = (true, true)
+  show(.above)
+  toolbar.setStylePopoverOpen(true)
+  check(
+    toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 } && toolbar.popoverMotion.scale == 1,
+    "reduce motion skips delay and spring")
+  toolbar.hide()
+  check(!toolbar.panel.isVisible && !toolbar.popoverPanel.isVisible, "reduce motion removes panels synchronously")
+}
+
 @MainActor func runChecks() {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
@@ -704,7 +786,7 @@ setbuf(stdout, nil)
     let hitBelowBarTop = hitWindow(corePoint: Point(x: tb.midX, y: hoverArea.y + 4))
     let hitGroupGap = hitWindow(corePoint: Point(x: group1.maxX + 4, y: tb.midY))
     check(
-      abs(Double(blur.toolbarPanel.panel.frame.width) - (tb.width + 28)) < 2,
+      abs(Double(blur.toolbarPanel.panel.frame.width) - (tb.width + 2 * ToolbarPanel.horizontalBleed)) < 2,
       "toolbar panel frame width matches computed layout after mode switch",
       "panel:\(blur.toolbarPanel.panel.frame.width) layout:\(tb.width)")
     check(
@@ -1174,6 +1256,7 @@ setbuf(stdout, nil)
   check([capture.looked, capture.asked, capture.opened] == capturesSoFar, "remembering blurs per app never touches screen recording")
 
   checkSubtitleOCR(defaults: defaults, preferences: preferences)
+  checkToolbarMotion()
 
   print(failures == 0 ? "all passed" : "\(failures) failed")
   exit(failures == 0 ? 0 : 1)

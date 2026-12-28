@@ -20,6 +20,7 @@
 | `AppProfileStore` | 优先匹配软件和域名，再按软件匹配，验证版本、区域和重复记录 |
 | `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
+| `ToolbarMotion` | 工具栏各组和样式面板的错峰、弹簧、位移、缩放和透明度 |
 | `ToolbarLayout` | 工具栏（上方/下方/内部）、样式面板与尺寸提示的位置计算 |
 | `ScreenCapturePermissionFlow` | 录屏权限处于哪种状态，引导显示哪一页，什么时候才能向系统请求 |
 | `SubtitleDetector` | 多帧 OCR 聚合、排除台标/弹幕/水印、按行分语言、双语按所选语言切分与防侵占余量、静态候选确认策略 |
