@@ -398,14 +398,23 @@ setbuf(stdout, nil)
   while !original.panel.isVisible && deadline.isValid { spin(0.005) }
   deadline.invalidate()
   let delay = ProcessInfo.processInfo.systemUptime - start
-  let windows = WindowList.onScreen()
-  let overlayIndex = windows.firstIndex { $0.id == original.panel.windowNumber }
-  let playerIndex = windows.firstIndex { $0.id == originalID }
+  let visibleInTime = manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible
+  // AppKit can report isVisible before WindowServer publishes the new order.
+  // Check that separately, without extending the visibility deadline or allowing another browser read.
+  let orderDelay = wait(0.25) {
+    let windows = WindowList.onScreen()
+    guard let overlay = windows.firstIndex(where: { $0.id == original.panel.windowNumber }),
+      let player = windows.firstIndex(where: { $0.id == originalID })
+    else { return false }
+    return overlay < player
+  }
   let interveningReads = state.withLock { $0.started - beforeRestore }
   check(
-    manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible
-      && (overlayIndex ?? Int.max) < (playerIndex ?? 0) && interveningReads == 0,
-    "restored video is covered before the next browser poll", "ms: \(Int(delay * 1000)), reads: \(interveningReads)")
+    visibleInTime && orderDelay != nil && interveningReads == 0
+      && manager.blurs.first === original && original.lastPlayerID == originalID && original.panel.isVisible,
+    "restored video is covered before the next browser poll",
+    "visible: \(visibleInTime) after \(Int(delay * 1000)) ms, order: \(orderDelay.map { Int($0 * 1000) } ?? -1) ms, reads: \(interveningReads)"
+  )
   state.withLock { $0.allowed = false }
   check(
     wait(3) { manager.permissions[pid] == false && manager.blurs.first?.area == fallback?.area } != nil,
