@@ -85,7 +85,14 @@ final class AppBlur: Identifiable {
   var visibleArea: Rect { currentVisibleArea }
   var currentPlayerFrame: Rect { playerFrame }
 
-  @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
+  @ObservationIgnored private(set) var hoverMachine: ToolbarHoverMachine
+  /// Shared hover toolbar settings; a change applies from the next dwell and animation.
+  @ObservationIgnored var toolbarPreferences: ToolbarPreferences {
+    didSet {
+      hoverMachine.showDelay = toolbarPreferences.hoverDelay.seconds
+      toolbarPanel.animationSpeed = toolbarPreferences.animationSpeed
+    }
+  }
   @ObservationIgnored private var hoverTimer: Timer?
   @ObservationIgnored private var bounceX = SpringValue(value: 0)
   @ObservationIgnored private var bounceY = SpringValue(value: 0)
@@ -105,9 +112,11 @@ final class AppBlur: Identifiable {
 
   init(
     area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium, domain: WebsiteDomain? = nil,
-    referenceSize: Size? = nil
+    referenceSize: Size? = nil, toolbarPreferences: ToolbarPreferences = ToolbarPreferences()
   ) {
     self.domain = domain
+    self.toolbarPreferences = toolbarPreferences
+    hoverMachine = ToolbarHoverMachine(showDelay: toolbarPreferences.hoverDelay.seconds)
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
     bundleIdentifier = app?.bundleIdentifier
@@ -127,6 +136,7 @@ final class AppBlur: Identifiable {
     toolbarPanel = ToolbarPanel(
       style: style,
       strength: strength,
+      animationSpeed: toolbarPreferences.animationSpeed,
       callbacks: ToolbarPanel.Callbacks(
         onPeekChange: { [weak self] peeking in self?.onPeekChange?(peeking) },
         onAdjust: { [weak self] in self?.isAdjusting = true },
@@ -443,12 +453,15 @@ final class AppBlur: Identifiable {
     switch hoverMachine.phase {
     case .idle, .hint:
       panel.setHintOpacity(hoverMachine.phase == .hint ? 0.45 : 0)
-      if let anchorX = hoverMachine.pendingAnchorX {
-        toolbarPanel.prepareHover(bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame, anchorX: anchorX)
+      if let pointerX = hoverMachine.pendingAnchorX {
+        toolbarPanel.prepareHover(
+          bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame,
+          anchorX: toolbarPreferences.alignment.anchorX(pointerX: pointerX))
       } else {
         toolbarPanel.hide()
       }
-    case .visible(let anchorX):
+    case .visible(let pointerX):
+      let anchorX = toolbarPreferences.alignment.anchorX(pointerX: pointerX)
       let screen = screenForToolbar()
       let estimatedSize = Size(width: 280, height: ToolbarLayout.toolbarHeight)
       let proposed = ToolbarLayout.compute(

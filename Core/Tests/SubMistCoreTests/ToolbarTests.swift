@@ -50,6 +50,79 @@ private let toolbarSize = Size(width: 260, height: 44)
   #expect(machine.nextDeadline == 4.40)
 }
 
+@Test func configuredDelayKeepsTheHintProportion() {
+  #expect(ToolbarHoverMachine().showDelay == 0.40 && ToolbarHoverMachine().hintDelay == 0.18)
+  var machine = ToolbarHoverMachine(showDelay: ToolbarHoverDelay.medium.seconds)
+  #expect(machine.hintDelay == 0.113)
+  machine.pointerMoved(
+    to: Point(x: 800, y: 900), at: 1.0, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  #expect(machine.nextDeadline == 1.113)
+  machine.advance(to: 1.11)
+  #expect(machine.phase == .idle)
+  machine.advance(to: 1.113)
+  #expect(machine.phase == .hint)
+  machine.advance(to: 1.249)
+  #expect(machine.phase == .hint)
+  machine.advance(to: 1.25)
+  #expect(machine.phase == .visible(anchorX: 800))
+}
+
+@Test func changedDelayAppliesFromTheNextDwell() {
+  var machine = ToolbarHoverMachine()
+  machine.pointerMoved(
+    to: Point(x: 600, y: 900), at: 0.0, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  machine.showDelay = ToolbarHoverDelay.short.seconds
+  #expect(machine.nextDeadline == 0.18)
+  machine.pointerMoved(
+    to: Point(x: 700, y: 900), at: 0.1, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  #expect(machine.nextDeadline == 0.1 + 0.068)
+  machine.advance(to: 0.25)
+  #expect(machine.phase == .visible(anchorX: 700))
+}
+
+@Test func shortDelayStillIgnoresAFastPassAndAnEarlyClick() {
+  var machine = ToolbarHoverMachine(showDelay: ToolbarHoverDelay.short.seconds)
+  // Crossing the bar towards the progress bar moves more than 24 pt every 0.1 s.
+  for (i, y) in stride(from: 870.0, through: 945, by: 25).enumerated() {
+    machine.pointerMoved(
+      to: Point(x: 800, y: y), at: Double(i) * 0.1, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+    machine.advance(to: Double(i) * 0.1 + 0.099)
+    #expect(!machine.phase.isVisible)
+  }
+  machine.pointerMoved(
+    to: Point(x: 800, y: 1000), at: 0.4, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  let inside = Point(x: 700, y: 900)
+  machine.pointerMoved(to: inside, at: 1.0, bar: defaultBar, toolbar: nil, popover: nil, isBlocked: false, isPeeking: false)
+  machine.pointerClicked(at: inside, at: 1.1, bar: defaultBar, toolbar: nil, popover: nil)
+  machine.advance(to: 2.0)
+  #expect(machine.phase == .idle)
+}
+
+@Test func hoverDelayChoicesAreFasterThanTheDesignByDefault() {
+  #expect(ToolbarHoverDelay.allCases.map(\.seconds) == [0.15, 0.25, 0.40])
+  #expect(ToolbarHoverDelay.default == .medium)
+  #expect(ToolbarHoverDelay.long.seconds == ToolbarHoverMachine.defaultShowDelay)
+  #expect(ToolbarHoverDelay.allCases.map(\.rawValue) == ["short", "medium", "long"])
+}
+
+@Test func alignmentChoosesBetweenPointerAndBarCenter() {
+  #expect(ToolbarAlignment.default == .followPointer)
+  #expect(ToolbarAlignment.followPointer.anchorX(pointerX: 500) == 500)
+  #expect(ToolbarAlignment.center.anchorX(pointerX: 500) == nil)
+  for side in [defaultBar, Rect(x: 360, y: 20, width: 1200, height: 80), Rect(x: 360, y: 20, width: 1200, height: 1000)] {
+    let followed = ToolbarLayout.compute(
+      bar: side, toolbarSize: toolbarSize, screen: screen1080, playerBounds: screen1080,
+      anchorX: ToolbarAlignment.followPointer.anchorX(pointerX: 500))
+    let centered = ToolbarLayout.compute(
+      bar: side, toolbarSize: toolbarSize, screen: screen1080, playerBounds: screen1080,
+      anchorX: ToolbarAlignment.center.anchorX(pointerX: 500))
+    #expect(followed.frame.midX == 500 && followed.side == centered.side)
+    #expect(centered.frame.midX == side.midX && centered.frame.y == followed.frame.y)
+  }
+  #expect(ToolbarPreferences() == ToolbarPreferences(alignment: .followPointer, hoverDelay: .medium, animationSpeed: .snappy))
+  #expect(ToolbarAlignment(rawValue: "center") == .center && ToolbarAnimationSpeed(rawValue: "gentle") == .gentle)
+}
+
 @Test func largeMoveDuringHintResetsToIdle() {
   var machine = ToolbarHoverMachine()
   machine.pointerMoved(

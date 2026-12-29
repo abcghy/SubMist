@@ -33,8 +33,8 @@ final class ToolbarPanel {
   fileprivate static let popoverBleed = 44.0
   private static let tooltipDelay = 0.60
 
-  private let hover = ToolbarRow(mode: .hover)
-  private let adjust = ToolbarRow(mode: .adjust)
+  private let hover: ToolbarRow
+  private let adjust: ToolbarRow
   private var row: ToolbarRow { model.mode == .hover ? hover : adjust }
   var panels: [NonActivatingPanel] { row.panels }
   var panel: NonActivatingPanel { panels[0] }
@@ -45,6 +45,17 @@ final class ToolbarPanel {
   }
   var motions: [ToolbarMotion] { row.motions }
   var popoverMotion: ToolbarMotion { model.popoverMotion }
+  /// Screen rectangles of the visible capsules at rest.
+  var capsuleFrames: [Rect] { model.isPresented ? row.restingFrames : [] }
+  /// The SwiftUI content of each visible capsule; animation moves these inside windows that stay put.
+  var capsuleContents: [NSView] { row.contents }
+  var animationSpeed: ToolbarAnimationSpeed {
+    didSet {
+      guard animationSpeed != oldValue else { return }
+      for row in [hover, adjust] { row.setTiming(animationSpeed.timing) }
+      model.popoverMotion.timing = animationSpeed.timing
+    }
+  }
   private var link: CADisplayLink?
   private var timestamp: Double?
   private final class Tick: NSObject {
@@ -58,6 +69,7 @@ final class ToolbarPanel {
     }
   }
   let popoverPanel: NonActivatingPanel
+  private let popoverHost: FirstMouseHostingView<StylePopoverView>
   private let tooltipPanel: NonActivatingPanel
 
   private let model: ToolbarViewModel
@@ -90,13 +102,21 @@ final class ToolbarPanel {
     return ids
   }
 
-  init(style: BlurStyle, strength: BlurStrength, callbacks: Callbacks) {
+  init(style: BlurStyle, strength: BlurStrength, animationSpeed: ToolbarAnimationSpeed = .default, callbacks: Callbacks) {
     self.callbacks = callbacks
-    self.model = ToolbarViewModel(style: style, strength: strength)
+    self.animationSpeed = animationSpeed
+    self.model = ToolbarViewModel(style: style, strength: strength, timing: animationSpeed.timing)
+    hover = ToolbarRow(mode: .hover, timing: animationSpeed.timing)
+    adjust = ToolbarRow(mode: .adjust, timing: animationSpeed.timing)
 
     popoverPanel = NonActivatingPanel(levelOffset: 3)
     tooltipPanel = NonActivatingPanel(levelOffset: 4)
     tooltipPanel.ignoresMouseEvents = true
+    popoverHost = FirstMouseHostingView(rootView: StylePopoverView(model: model))
+    popoverHost.sizingOptions = []
+    let popoverContainer = MotionContainerView()
+    popoverContainer.addSubview(popoverHost)
+    popoverPanel.contentView = popoverContainer
 
     model.actions = ToolbarActions(
       onPeekChange: { [weak self] peeking in
@@ -179,13 +199,9 @@ final class ToolbarPanel {
       for i in row.windows.indices {
         let host = FirstMouseHostingView(rootView: ToolbarContentView(model: model, mode: row.mode, index: i))
         host.sizingOptions = [.intrinsicContentSize]
-        row.windows[i].contentView = host
+        row.install(host, at: i)
       }
     }
-
-    let popoverHost = FirstMouseHostingView(rootView: StylePopoverView(model: model))
-    popoverHost.sizingOptions = []
-    popoverPanel.contentView = popoverHost
 
     let tooltipHost = NSHostingView(rootView: TooltipContentView(model: model))
     tooltipPanel.contentView = tooltipHost
@@ -203,7 +219,7 @@ final class ToolbarPanel {
     let styleChanged = model.style != style
     model.style = style
     model.strength = strength
-    model.refreshAccessibility()
+    refreshAccessibility()
     setPeeking(isPeeking)
     if styleChanged && model.isStylePopoverOpen {
       repositionPopover()
@@ -211,7 +227,7 @@ final class ToolbarPanel {
   }
 
   // Let regular glass sample the player during dwell, before its first visible frame.
-  func prepareHover(bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double) {
+  func prepareHover(bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?) {
     guard model.usesAdaptiveGlass, !isVisible, hover.settled else { return }
     if hover.width == 0 { hover.measure(hasNotice: false) }
     let layout = ToolbarLayout.compute(
@@ -220,12 +236,12 @@ final class ToolbarPanel {
     if hover.preparing && hover.layout == layout { return }
     hover.layout = layout
     hover.preparing = true
-    hover.render(dim: 1)
+    hover.render(dim: 1, dimSettled: true)
   }
 
   /// Shows or repositions the toolbar for `mode` around `bar` within `screen`.
   func show(mode: Mode, bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?, adjustNotice: String? = nil) {
-    model.refreshAccessibility()
+    refreshAccessibility()
     hover.preparing = false
     let swapping = model.mode != mode && model.isPresented
     if model.mode != mode {
@@ -236,7 +252,7 @@ final class ToolbarPanel {
     }
     if mode == .adjust && model.adjustNotice != adjustNotice {
       model.adjustNotice = adjustNotice
-      (adjust.windows[0].contentView as? FirstMouseHostingView<ToolbarContentView>)?.rootView =
+      (adjust.contents[0] as? FirstMouseHostingView<ToolbarContentView>)?.rootView =
         ToolbarContentView(model: model, mode: .adjust, index: 0)
       row.width = 0
     }
@@ -274,7 +290,7 @@ final class ToolbarPanel {
     }
     guard model.isPresented || immediate || hover.preparing else { return }
     hover.preparing = false
-    model.refreshAccessibility()
+    refreshAccessibility()
     model.isPresented = false
     for row in [hover, adjust] {
       row.present(false, immediate: immediate || model.reduceMotion)
@@ -286,7 +302,7 @@ final class ToolbarPanel {
     guard !open || (model.isPresented && model.mode == .hover) else { return }
     let changed = open != model.isStylePopoverOpen
     guard changed || (immediate && popoverPanel.isVisible) else { return }
-    model.refreshAccessibility()
+    refreshAccessibility()
     model.isStylePopoverOpen = open
     model.popoverMotion.present(open, immediate: immediate || model.reduceMotion)
     if open {
@@ -299,17 +315,45 @@ final class ToolbarPanel {
     if changed { callbacks.onPopoverVisibilityChange(open) }
   }
 
-  private func advance(_ link: CADisplayLink) {
+  // Reads the system settings outside the frame loop: on show, hide and every window-tracking sync,
+  // which also follows the accessibility notification.
+  private func refreshAccessibility() {
     model.refreshAccessibility()
+    if model.reduceMotion && link != nil { snapToTargets() }
+  }
+
+  private func snapToTargets() {
+    for row in [hover, adjust] { row.present(row.presented, immediate: true) }
+    dim.snap(to: dim.target)
+    model.popoverMotion.present(model.isStylePopoverOpen, immediate: true)
+    updateAnimation()
+  }
+
+  /// Lets the checks step the animation by exact amounts instead of following the display.
+  var manualClockForCheck = false {
+    didSet {
+      link?.invalidate()
+      link = nil
+      timestamp = nil
+    }
+  }
+
+  func advanceForCheck(by dt: Double) {
+    step(dt: dt)
+  }
+
+  private func advance(_ link: CADisplayLink) {
+    // Each frame shows the state for when it reaches the screen, so the very first one already moves.
+    let dt = min(0.04, link.targetTimestamp - (timestamp ?? link.timestamp))
+    timestamp = link.targetTimestamp
+    step(dt: dt)
+  }
+
+  private func step(dt: Double) {
     if model.reduceMotion {
-      for row in [hover, adjust] { row.present(row.presented, immediate: true) }
-      dim.snap(to: dim.target)
-      model.popoverMotion.present(model.isStylePopoverOpen, immediate: true)
-      updateAnimation()
+      snapToTargets()
       return
     }
-    let dt = min(0.04, link.timestamp - (timestamp ?? link.timestamp))
-    timestamp = link.timestamp
     for row in [hover, adjust] where !row.settled {
       for i in row.motions.indices { row.motions[i].step(dt: dt) }
     }
@@ -319,8 +363,8 @@ final class ToolbarPanel {
   }
 
   private func updateAnimation() {
-    hover.render(dim: dim.value)
-    adjust.render(dim: 1)
+    hover.render(dim: dim.value, dimSettled: dim.isSettled)
+    adjust.render(dim: 1, dimSettled: true)
     if !model.isPresented && !panel.isVisible { placement = nil }
     if popoverPanel.isVisible {
       positionPopoverWindow()
@@ -335,7 +379,7 @@ final class ToolbarPanel {
       link?.invalidate()
       link = nil
       timestamp = nil
-    } else if link == nil, let screen = panel.screen ?? NSScreen.main {
+    } else if link == nil, !manualClockForCheck, let screen = panel.screen ?? NSScreen.main {
       let tick = Tick()
       tick.owner = self
       link = screen.displayLink(target: tick, selector: #selector(Tick.advance(_:)))
@@ -368,11 +412,18 @@ final class ToolbarPanel {
 
   private func positionPopoverWindow() {
     guard let frame = popoverPlacementFrame else { return }
-    let dy = popoverMotion.offsetY(side: model.popoverOpensBelow ? .below : .above)
-    var target = frame.appKit.insetBy(dx: -Self.popoverBleed, dy: -Self.popoverBleed)
+    // The window holds the card's whole path, so each frame only moves the card inside it.
+    let travel = (ToolbarMotion.popoverTravel * ToolbarMotion.maxOvershoot).rounded(.up)
+    var target = frame.appKit.insetBy(dx: -Self.popoverBleed, dy: -Self.popoverBleed - travel)
     target.origin.x.round()
-    target.origin.y = (target.origin.y - dy).rounded()
-    if popoverPanel.frame != target { popoverPanel.setFrame(target, display: true) }
+    target.origin.y.round()
+    if popoverPanel.frame != target {
+      popoverPanel.setFrame(target, display: false)
+      popoverHost.setFrameSize(NSSize(width: target.width, height: target.height - 2 * travel))
+    }
+    let dy = popoverMotion.offsetY(side: model.popoverOpensBelow ? .below : .above)
+    let origin = NSPoint(x: 0, y: travel + dy)
+    if popoverHost.frame.origin != origin { popoverHost.setFrameOrigin(origin) }
   }
 
   private func scheduleTooltip(title: String?, buttonRect: Rect?) {
@@ -465,7 +516,7 @@ private struct ToolbarActions {
 @Observable
 private final class ToolbarViewModel {
   var mode: ToolbarPanel.Mode = .hover
-  var popoverMotion = ToolbarMotion(.popover)
+  @ObservationIgnored var popoverMotion: ToolbarMotion
   var isPresented = false
   var isPeeking = false
   var isStylePopoverOpen = false
@@ -482,9 +533,10 @@ private final class ToolbarViewModel {
   @ObservationIgnored var firstGroupLocalRect: CGRect?
   @ObservationIgnored var actions = ToolbarActions()
 
-  init(style: BlurStyle, strength: BlurStrength) {
+  init(style: BlurStyle, strength: BlurStrength, timing: ToolbarMotionTiming) {
     self.style = style
     self.strength = strength
+    popoverMotion = ToolbarMotion(.popover, timing: timing)
     refreshAccessibility()
   }
 
@@ -521,38 +573,100 @@ private final class ToolbarViewModel {
 
 // MARK: - Toolbar SwiftUI Content
 
+/// Flipped so content offsets use the same downward y as `Core`.
+private final class MotionContainerView: NSView {
+  override var isFlipped: Bool { true }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+  }
+
+  required init?(coder: NSCoder) { nil }
+}
+
+/// One toolbar's three capsules, each in its own window.
+/// A window is placed once per layout, wide enough for its capsule's whole path. Frames only move the SwiftUI content
+/// inside it, which Core Animation draws at fractional positions. Moving the windows themselves snapped them to whole
+/// points and occasionally blocked the main thread on WindowServer.
 @MainActor
 private final class ToolbarRow {
   let mode: ToolbarPanel.Mode
   let windows = (0..<3).map { _ in NonActivatingPanel(levelOffset: 2) }
+  private var hosts: [NSView] = []
   private var indices = 0..<3
   var panels: [NonActivatingPanel] { Array(windows[indices]) }
+  var contents: [NSView] { Array(hosts[indices]) }
   var width = 0.0
   var origins = [0.0, 0, 0]
   private var widths = [0.0, 0, 0]
+  private var travels = [0.0, 0, 0]
+  private var placed: ToolbarLayout?
   var layout: ToolbarLayout?
-  var motions = Array(repeating: ToolbarMotion(), count: 3)
+  var motions: [ToolbarMotion]
   var preparing = false
   var presented = false
   var settled: Bool { motions.allSatisfy(\.isSettled) }
 
-  init(mode: ToolbarPanel.Mode) { self.mode = mode }
+  init(mode: ToolbarPanel.Mode, timing: ToolbarMotionTiming) {
+    self.mode = mode
+    motions = Array(repeating: ToolbarMotion(timing: timing), count: 3)
+  }
+
+  func install(_ host: NSView, at index: Int) {
+    let container = MotionContainerView()
+    container.addSubview(host)
+    windows[index].contentView = container
+    hosts.append(host)
+  }
+
+  func setTiming(_ timing: ToolbarMotionTiming) {
+    for i in motions.indices { motions[i].timing = timing }
+  }
 
   func measure(hasNotice: Bool) {
     indices = mode == .adjust && !hasNotice ? 1..<3 : 0..<3
     if !indices.contains(0) { windows[0].orderOut(nil) }
     width = 0
     for i in indices {
-      let host = windows[i].contentView!
+      let host = hosts[i]
       host.layoutSubtreeIfNeeded()
       widths[i] = (host.fittingSize.width - ToolbarPanel.horizontalBleed * 2).rounded(.up)
+      host.setFrameSize(
+        NSSize(width: widths[i] + ToolbarPanel.horizontalBleed * 2, height: ToolbarLayout.toolbarHeight + ToolbarPanel.verticalBleed * 2))
       origins[i] = width
       width += widths[i] + 8
     }
     width -= 8
+    placed = nil
   }
 
-  func render(dim: Double) {
+  var restingFrames: [Rect] {
+    guard let layout else { return [] }
+    return indices.map { resting($0, in: layout) }
+  }
+
+  /// The middle capsule's axis, or the middle of a two-capsule row.
+  private func pivotX(in layout: ToolbarLayout) -> Double {
+    layout.frame.x.rounded() + (indices.count == 3 ? origins[1] + widths[1] / 2 : width / 2)
+  }
+
+  private func resting(_ i: Int, in layout: ToolbarLayout) -> Rect {
+    Rect(x: (layout.frame.x + origins[i]).rounded(), y: layout.frame.y.rounded(), width: widths[i], height: layout.frame.height)
+  }
+
+  private func place(_ layout: ToolbarLayout) {
+    placed = layout
+    for i in indices {
+      let rest = resting(i, in: layout)
+      travels[i] = ToolbarMotion.horizontalTravel(resting: rest, pivotX: pivotX(in: layout)).rounded(.up)
+      let margin = ToolbarPanel.horizontalBleed + travels[i]
+      let target = rest.appKit.insetBy(dx: -margin, dy: -ToolbarPanel.verticalBleed)
+      if windows[i].frame != target { windows[i].setFrame(target, display: false) }
+    }
+  }
+
+  func render(dim: Double, dimSettled: Bool) {
     guard let layout else { return }
     if !preparing && !presented && motions.allSatisfy({ $0.opacity == 0 }) {
       for window in windows where window.isVisible { window.orderOut(nil) }
@@ -560,23 +674,24 @@ private final class ToolbarRow {
       self.layout = nil
       return
     }
-    let pivot = indices.count == 3 ? origins[1] + widths[1] / 2 : width / 2
+    if placed != layout { place(layout) }
+    let pivotX = pivotX(in: layout)
     for i in indices {
       let window = windows[i]
       let motion = motions[i]
-      let resting = Rect(x: layout.frame.x + origins[i], y: layout.frame.y, width: widths[i], height: layout.frame.height)
-      let position = preparing ? resting : motion.frame(resting: resting, pivotX: layout.frame.x + pivot, side: layout.side)
-      let rect = Rect(x: position.x.rounded(), y: position.y.rounded(), width: position.width, height: position.height)
-      let target = rect.appKit.insetBy(dx: -ToolbarPanel.horizontalBleed, dy: -ToolbarPanel.verticalBleed)
-      if target.size != window.frame.size {
-        window.setFrame(target, display: true)
-        window.contentView?.layoutSubtreeIfNeeded()
-      } else if target.origin != window.frame.origin {
-        window.setFrameOrigin(target.origin)
-      }
+      let rest = resting(i, in: layout)
+      let dx = preparing ? 0 : max(-travels[i], min(travels[i], motion.offsetX(resting: rest, pivotX: pivotX)))
+      let dy = preparing ? 0 : motion.offsetY(side: layout.side)
+      let origin = NSPoint(x: travels[i] + dx, y: dy)
+      if hosts[i].frame.origin != origin { hosts[i].setFrameOrigin(origin) }
       // One alpha step keeps backdrop adaptation live but stays below the hit threshold.
       // Toggling ignoresMouseEvents back to false makes the transparent margins intercept clicks.
-      window.alphaValue = preparing ? 1.0 / 255 : motion.opacity * (i == 0 ? 1 : dim)
+      let alpha = preparing ? 1.0 / 255 : motion.opacity * (i == 0 ? 1 : dim)
+      let exact = preparing || (motion.isSettled && (i == 0 || dimSettled))
+      // Steps below a quarter of an 8-bit level are invisible; rest values are always written exactly.
+      if window.alphaValue != alpha && (exact || alpha == 0 || abs(window.alphaValue - alpha) >= 0.001) {
+        window.alphaValue = alpha
+      }
       if !window.isVisible { window.orderFrontRegardless() }
     }
   }

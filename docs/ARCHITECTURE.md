@@ -20,7 +20,8 @@
 | `AppProfileStore` | 优先匹配软件和域名，再按软件匹配，验证版本、区域和重复记录 |
 | `BlurStyle` | 有哪些样式，系统不支持时换成哪个，高斯半径怎么算 |
 | `ToolbarTiming` | 工具栏出现和收回的时机状态机 |
-| `ToolbarMotion` | 工具栏各组和样式面板的错峰、弹簧、位移、缩放和透明度 |
+| `ToolbarMotion` | 工具栏各组和样式面板的错峰、弹簧、位移和透明度 |
+| `ToolbarPreferences` | 悬停工具栏的位置、等待时间和三档动画速度 |
 | `ToolbarLayout` | 工具栏（上方/下方/内部）、样式面板与尺寸提示的位置计算 |
 | `ScreenCapturePermissionFlow` | 录屏权限处于哪种状态，引导显示哪一页，什么时候才能向系统请求 |
 | `SubtitleDetector` | 多帧 OCR 聚合、排除台标/弹幕/水印、按行分语言、双语按所选语言切分与防侵占余量、静态候选确认策略 |
@@ -52,7 +53,7 @@ Core 给出判断，平台层提供数据并执行。等第二个平台开始做
 | `ProfileFile` | 在 Application Support/SubMist/profiles.json 读写本地配置 |
 | `AppBlur` | 一个软件的模糊：跟随播放器，执行 `OverlayStacking` 的结果 |
 | `BlurPanel` | 模糊窗口本身，鼠标点击会穿过它 |
-| `ToolbarPanel` | 非激活悬停工具栏、调整工具栏和样式面板 |
+| `ToolbarPanel` | 非激活悬停工具栏、调整工具栏和样式面板。每组胶囊一个窗口，按布局放好一次，动画时只移动窗口里的内容 |
 | `AdjustPanel` | 调整位置时可以拖动的边框 |
 | `AreaPicker` | 画框 |
 | `ScreenCapturePermission` | 唯一向系统查询和请求录屏权限的地方。手动识别从 `BlurManager.ensureScreenCapturePermissionForOCR` 进来，缩放后自动识别只静默检查已有权限 |

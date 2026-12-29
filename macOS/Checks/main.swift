@@ -102,6 +102,18 @@ setbuf(stdout, nil)
   guard let content = window?.contentView else { return false }
   return find(content)
 }
+/// True when any element reads out `expected` as its label, title or value.
+@MainActor func containsLabel(_ expected: String, in window: NSWindow?) -> Bool {
+  func find(_ element: AnyObject) -> Bool {
+    let value: Any? = element.accessibilityValue?()
+    if element.accessibilityLabel?() == expected || element.accessibilityTitle?() == expected || value as? String == expected {
+      return true
+    }
+    return (element.accessibilityChildren?() ?? []).contains { find($0 as AnyObject) }
+  }
+  guard let content = window?.contentView else { return false }
+  return find(content)
+}
 @MainActor func checkCorruptProfileSettings(
   defaults: UserDefaults, preferences: AppPreferences, screenCapture: ScreenCapturePermission
 ) {
@@ -458,6 +470,22 @@ setbuf(stdout, nil)
     toolbar.hide()
     check(toolbar.panels.allSatisfy { !$0.isVisible }, "cancelled dwell orders out every warm window")
   }
+  /// Where a capsule is drawn on screen: its fixed window plus the content's offset inside it.
+  func drawn(_ i: Int) -> Rect {
+    let window = Rect(appKit: toolbar.panels[i].frame)
+    let content = toolbar.capsuleContents[i].frame
+    let rest = toolbar.capsuleFrames[i]
+    return Rect(
+      x: window.x + content.minX + ToolbarPanel.horizontalBleed, y: window.y + content.minY + ToolbarPanel.verticalBleed,
+      width: rest.width, height: rest.height)
+  }
+  func gathered(_ i: Int, side: ToolbarSide) -> Rect {
+    let frames = toolbar.capsuleFrames
+    return ToolbarMotion().frame(resting: frames[i], pivotX: frames[1].midX, side: side)
+  }
+  func close(_ a: Rect, _ b: Rect) -> Bool {
+    abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01 && a.width == b.width && a.height == b.height
+  }
   var firstX: Double?
   for side in [ToolbarSide.above, .below, .inside] {
     show(side)
@@ -475,25 +503,42 @@ setbuf(stdout, nil)
       layout.side == side && layout.frame.width > 240 && toolbar.motions.allSatisfy { $0.opacity == 0 },
       "measured hidden first frame for \(side)")
     if let firstX { check(frame.midX > firstX + 200, "reopening follows new horizontal anchor") } else { firstX = frame.midX }
+    check(windows.indices.allSatisfy { close(drawn($0), gathered($0, side: side)) }, "capsules start gathered towards the bar for \(side)")
     var stable = true
     var intermediate = false
+    var fractional = false
+    var drawnPath = true
     let finished = wait(3) {
       stable =
         stable && toolbar.placement == layout
         && windows.indices.allSatisfy { i in
-          windows[i].frame.size == initial[i].size && !windows[i].isKeyWindow && windows[i].alphaValue == toolbar.motions[i].opacity
-        } && windows[1].frame.midX == initial[1].midX
+          windows[i].frame == initial[i] && !windows[i].isKeyWindow && abs(windows[i].alphaValue - toolbar.motions[i].opacity) < 0.002
+        }
+      drawnPath =
+        drawnPath
+        && windows.indices.allSatisfy { i in
+          let frames = toolbar.capsuleFrames
+          let expected = toolbar.motions[i].frame(resting: frames[i], pivotX: frames[1].midX, side: side)
+          let room = Rect(appKit: windows[i].frame)
+          let now = drawn(i)
+          return close(now, expected) && room.x <= now.x && room.y <= now.y && now.maxX <= room.maxX && now.maxY <= room.maxY
+        }
+      fractional = fractional || toolbar.capsuleContents.contains { $0.frame.minX.rounded() != $0.frame.minX }
       intermediate = intermediate || toolbar.motions.contains { $0.opacity > 0 && $0.opacity < 1 }
       return toolbar.motions.allSatisfy { $0.isSettled && $0.opacity == 1 }
     }
-    check(finished != nil && stable && intermediate, "continuous entrance without window drift or focus change for \(side)")
     check(
-      windows.allSatisfy { $0.frame.height >= layout.frame.height + 60 } && initial[0].midX - windows[0].frame.midX > 35
-        && windows[2].frame.midX - initial[2].midX > 28
-        && windows.indices.allSatisfy { i in
-          windows[i].frame.midY - initial[i].midY == (side == .above ? 24 : side == .below ? -24 : 0)
-        },
-      "room for travel and shadow on both sides")
+      finished != nil && stable && intermediate, "windows stay put, keep their alpha in step and never take focus for \(side)")
+    check(drawnPath && (side == .inside || fractional), "content follows the three-way path at fractional points for \(side)")
+    check(
+      windows.indices.allSatisfy { i in
+        let room = Rect(appKit: windows[i].frame)
+        let rest = toolbar.capsuleFrames[i]
+        return close(drawn(i), rest) && rest.x - room.x >= ToolbarPanel.horizontalBleed
+          && room.maxX - rest.maxX >= ToolbarPanel.horizontalBleed
+          && rest.y - room.y >= 32 && room.maxY - rest.maxY >= 32
+      },
+      "capsules come to rest at their layout with room for travel and shadow")
     toolbar.hide()
     check(
       toolbar.panel.isVisible && !toolbar.isVisible && wait(2) { windows.allSatisfy { !$0.isVisible } } != nil,
@@ -516,7 +561,9 @@ setbuf(stdout, nil)
     "reopening retains exit velocity")
   check(wait(2) { toolbar.motions.allSatisfy { $0.isSettled } } != nil && toolbar.panel.isVisible, "no delayed orderOut after reopening")
   toolbar.setStylePopoverOpen(true)
+  let cardWindow = toolbar.popoverPanel.frame
   check(toolbar.popoverMotion.opacity == 0 && wait(2) { midFlight(toolbar.popoverMotion) } != nil, "popover starts hidden and fades in")
+  check(toolbar.popoverPanel.frame == cardWindow, "style card slides inside a window that stays put")
   toolbar.setStylePopoverOpen(false)
   check(wait(2) { toolbar.popoverMotion.spring.velocity < 0 && toolbar.popoverMotion.opacity > 0 } != nil, "popover reverses in flight")
   toolbar.setStylePopoverOpen(true)
@@ -541,6 +588,51 @@ setbuf(stdout, nil)
   let notice = toolbar.panel
   show(.above, mode: .adjust)
   check(!notice.isVisible && toolbar.panels == controls, "removing the notice keeps the two controls")
+  toolbar.hide(immediate: true)
+
+  // Mid-flight clicks land on what is drawn: the capsule where it is now, the video where it will be.
+  toolbar.accessibilityForCheck = (false, false)
+  toolbar.manualClockForCheck = true
+  show(.above)
+  var elapsed = 0.0
+  while toolbar.motions[1].spring.value < 0.5 {
+    toolbar.advanceForCheck(by: 1.0 / 240)
+    elapsed += 1.0 / 240
+  }
+  spin(0.1)
+  let now = drawn(1)
+  let rest = toolbar.capsuleFrames[1]
+  func hit(_ p: Point) -> Int {
+    NSWindow.windowNumber(at: Rect(x: p.x, y: p.y, width: 0, height: 0).appKit.origin, belowWindowWithWindowNumber: 0)
+  }
+  let hitNow = hit(Point(x: now.midX, y: now.midY))
+  let hitVacated = hit(Point(x: rest.midX, y: rest.y + 1))
+  check(
+    now.y - rest.y > 8 && hitNow == toolbar.panels[1].windowNumber && !toolbar.ownWindowIDs.contains(hitVacated),
+    "mid-flight clicks follow the drawn capsule", "offset \(now.y - rest.y), hit \(hitNow) vacated \(hitVacated)")
+  toolbar.manualClockForCheck = false
+  toolbar.hide(immediate: true)
+
+  // The speed setting applies to the next animation of the capsules and the style card.
+  var settleTimes: [ToolbarAnimationSpeed: Double] = [:]
+  for speed in ToolbarAnimationSpeed.allCases {
+    toolbar.animationSpeed = speed
+    show(.above)
+    let enter = wait(3) { toolbar.motions.allSatisfy(\.isSettled) }
+    settleTimes[speed] = enter
+    check(
+      toolbar.motions.allSatisfy { $0.timing == speed.timing && $0.spring.duration == speed.timing.enterDuration }
+        && toolbar.popoverMotion.timing == speed.timing,
+      "\(speed) speed drives the capsules and the style card")
+    toolbar.hide(immediate: true)
+  }
+  check(
+    (settleTimes[.snappy] ?? 9) < (settleTimes[.standard] ?? 0) && (settleTimes[.standard] ?? 9) < (settleTimes[.gentle] ?? 0)
+      && (settleTimes[.snappy] ?? 9) < 0.4,
+    "faster speeds settle sooner",
+    settleTimes.map { "\($0.key) \(Int(($0.value) * 1000)) ms" }.sorted().joined(separator: ", "))
+  toolbar.animationSpeed = .default
+
   toolbar.accessibilityForCheck = (true, true)
   show(.above)
   toolbar.setStylePopoverOpen(true)
@@ -808,15 +900,21 @@ setbuf(stdout, nil)
   // Hover toolbar timing, focus preservation, style popover, close-preserving-position, and blocked-by-window suppression
   let hoverArea = visibleArea()
   let hoverPt = Point(x: hoverArea.midX, y: hoverArea.midY)
+  check(
+    manager.toolbarPreferences == ToolbarPreferences() && blur.toolbarPreferences == manager.toolbarPreferences
+      && blur.hoverMachine.showDelay == 0.25 && blur.toolbarPanel.animationSpeed == .snappy,
+    "hover toolbar defaults to following the pointer after 0.25 s with snappy motion")
   let t0 = ProcessInfo.processInfo.systemUptime
   blur.handlePointerMoved(hoverPt, now: t0)
-  blur.advanceHover(to: t0 + 0.20)
-  check(blur.hoverMachine.phase == .hint && !blur.toolbarPanel.isVisible, "hovering 0.18 s triggers border hint without toolbar")
-  blur.advanceHover(to: t0 + 0.42)
-  spin(0.55)
+  blur.advanceHover(to: t0 + 0.10)
+  check(blur.hoverMachine.phase == .idle, "no hint before 0.11 s")
+  blur.advanceHover(to: t0 + 0.12)
+  check(blur.hoverMachine.phase == .hint && !blur.toolbarPanel.isVisible, "hovering 0.11 s triggers border hint without toolbar")
+  blur.advanceHover(to: t0 + 0.26)
+  spin(0.4)
   check(
     blur.hoverMachine.phase.isVisible && blur.toolbarPanel.isVisible && blur.toolbarPanel.panel.isVisible,
-    "hovering 0.40 s shows the hover toolbar")
+    "hovering 0.25 s shows the hover toolbar")
   check(
     !blur.toolbarPanel.panel.isKeyWindow && !panel.isKeyWindow,
     "hover toolbar never steals keyboard focus from the player")
@@ -833,13 +931,15 @@ setbuf(stdout, nil)
     let hitBelowBarTop = hitWindow(corePoint: Point(x: tb.midX, y: hoverArea.y + 4))
     let hitGroupGap = hitWindow(corePoint: Point(x: group1.maxX + 4, y: tb.midY))
     let capsules = blur.toolbarPanel.panels
-    let width = capsules.reduce(16.0) { $0 + $1.frame.width - 2 * ToolbarPanel.horizontalBleed }
-    check(abs(width - tb.width) < 2, "capsule widths and gaps match layout after mode switch")
-    for window in capsules {
-      check(
-        hitWindow(corePoint: Point(x: window.frame.midX, y: tb.midY)) == window.windowNumber, "each capsule receives clicks at its center")
+    let frames = blur.toolbarPanel.capsuleFrames
+    let width = frames.reduce(16.0) { $0 + $1.width }
+    check(
+      frames.count == 3 && abs(width - tb.width) < 2 && abs(frames[2].maxX - frames[0].x - tb.width) < 2,
+      "capsule widths and gaps match layout after mode switch")
+    for (window, frame) in zip(capsules, frames) {
+      check(hitWindow(corePoint: Point(x: frame.midX, y: tb.midY)) == window.windowNumber, "each capsule receives clicks at its center")
     }
-    let secondGap = capsules[2].frame.minX + ToolbarPanel.horizontalBleed - 4
+    let secondGap = frames[2].x - 4
     check(hitWindow(corePoint: Point(x: secondGap, y: tb.midY)) == playerWindowID, "second gap passes clicks to player")
     check(
       hitPeekBtn == blur.toolbarPanel.panel.windowNumber,
@@ -881,6 +981,64 @@ setbuf(stdout, nil)
   }
   blur.toolbarPanel.triggerStylePopoverForCheck(false)
   check(wait(2) { !blur.toolbarPanel.popoverPanel.isVisible } != nil, "style popover finishes closing")
+
+  // The hover toolbar settings apply at once to the open blur, and the warm-up already sits where the toolbar will show.
+  func dismissHover() {
+    let now = ProcessInfo.processInfo.systemUptime
+    blur.handlePointerMoved(Point(x: hoverArea.x - 80, y: hoverArea.y - 80), now: now)
+    blur.advanceHover(to: now + 0.6)
+    _ = wait(1) { !blur.toolbarPanel.panel.isVisible }
+  }
+  // Steps the hover clock without spinning, so the real hover timer cannot run ahead of it.
+  func dwell(at point: Point, delay: Double) -> (warm: [NSRect], shown: [NSRect], early: Bool, toolbar: Rect?) {
+    dismissHover()
+    let start = ProcessInfo.processInfo.systemUptime
+    blur.handlePointerMoved(point, now: start)
+    blur.advanceHover(to: start + delay * 0.6)
+    let warm = blur.toolbarPanel.panels.filter(\.isVisible).map(\.frame)
+    blur.advanceHover(to: start + delay - 0.01)
+    let early = blur.toolbarPanel.isVisible
+    blur.advanceHover(to: start + delay + 0.001)
+    let shown = blur.toolbarPanel.panels.map(\.frame)
+    _ = wait(1) { blur.toolbarPanel.motions.allSatisfy(\.isSettled) }
+    return (warm, shown, early, blur.toolbarPanel.visibleToolbarFrame)
+  }
+  let leftPoint = Point(x: hoverArea.x + 90, y: hoverArea.midY)
+  let followed = dwell(at: leftPoint, delay: 0.25)
+  manager.toolbarPreferences.alignment = .center
+  let centered = dwell(at: leftPoint, delay: 0.25)
+  check(
+    defaults.string(forKey: "toolbarAlignment") == "center" && blur.toolbarPreferences.alignment == .center,
+    "toolbar position setting persists and reaches the open blur")
+  if let a = followed.toolbar, let b = centered.toolbar {
+    check(
+      abs(b.midX - hoverArea.midX) < 1 && a.midX < b.midX - 40 && a.y == b.y,
+      "centered toolbar sits over the middle of the bar, the default follows the pointer",
+      "follow \(Int(a.midX)) centered \(Int(b.midX)) bar \(Int(hoverArea.midX))")
+  } else {
+    check(false, "both alignments show the toolbar")
+  }
+  if #available(macOS 26, *) {
+    check(
+      followed.warm.count == 3 && followed.warm == followed.shown && centered.warm == centered.shown,
+      "glass warms up exactly where the toolbar then appears, for both positions")
+  }
+  manager.toolbarPreferences.alignment = .followPointer
+  for delay in [ToolbarHoverDelay.long, .short, .medium] {
+    manager.toolbarPreferences.hoverDelay = delay
+    let result = dwell(at: hoverPt, delay: delay.seconds)
+    check(
+      blur.hoverMachine.showDelay == delay.seconds && !result.early && result.toolbar != nil
+        && defaults.string(forKey: "toolbarHoverDelay") == delay.rawValue,
+      "\(delay) hover delay shows the toolbar after \(delay.seconds) s, not before")
+  }
+  manager.toolbarPreferences.animationSpeed = .gentle
+  check(
+    blur.toolbarPanel.animationSpeed == .gentle && defaults.string(forKey: "toolbarAnimationSpeed") == "gentle",
+    "animation speed setting reaches the open toolbar")
+  manager.toolbarPreferences.animationSpeed = .snappy
+  dismissHover()
+  _ = dwell(at: hoverPt, delay: 0.25)
 
   // Real Hold-to-Peek button press works with 1 blur, with 2 active blurs, and when the second blur is hidden.
   func pressAndReleasePeekButton(_ label: String) {
@@ -1096,6 +1254,16 @@ setbuf(stdout, nil)
     windows.openSettings(tab: tab)
     spin(0.15)
   }
+  windows.openSettings(tab: .general)
+  spin(0.3)
+  let toolbarLabels = [
+    preferences.localized("Hover Toolbar"), preferences.localized("Position"), preferences.localized("Hover Delay"),
+    preferences.localized("Animation Speed"),
+  ]
+  check(
+    toolbarLabels.allSatisfy { containsLabel($0, in: windows.settingsWindow) },
+    "general settings offer the hover toolbar position, delay and animation speed",
+    toolbarLabels.filter { !containsLabel($0, in: windows.settingsWindow) }.joined(separator: ", "))
   // Switching the subtitle mask language in preferences must persist and never touch screen recording permission.
   manager.subtitleMaskLanguage = .chinese
   check(

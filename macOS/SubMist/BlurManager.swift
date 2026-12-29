@@ -64,6 +64,16 @@ final class BlurManager {
       refresh()
     }
   }
+  /// Hover toolbar position, dwell time and animation speed for every blur.
+  var toolbarPreferences: ToolbarPreferences {
+    didSet {
+      guard toolbarPreferences != oldValue else { return }
+      defaults.set(toolbarPreferences.alignment.rawValue, forKey: "toolbarAlignment")
+      defaults.set(toolbarPreferences.hoverDelay.rawValue, forKey: "toolbarHoverDelay")
+      defaults.set(toolbarPreferences.animationSpeed.rawValue, forKey: "toolbarAnimationSpeed")
+      for blur in blurs { blur.toolbarPreferences = toolbarPreferences }
+    }
+  }
   var subtitleMaskLanguage: SubtitleMaskLanguage {
     didSet {
       guard subtitleMaskLanguage != oldValue else { return }
@@ -128,6 +138,10 @@ final class BlurManager {
     style = defaults.string(forKey: "style").flatMap(BlurStyle.init) ?? .glass
     strength = defaults.string(forKey: "strength").flatMap(BlurStrength.init) ?? .medium
     subtitleMaskLanguage = defaults.string(forKey: "subtitleMaskLanguage").flatMap(SubtitleMaskLanguage.init) ?? .all
+    toolbarPreferences = ToolbarPreferences(
+      alignment: defaults.string(forKey: "toolbarAlignment").flatMap(ToolbarAlignment.init) ?? .default,
+      hoverDelay: defaults.string(forKey: "toolbarHoverDelay").flatMap(ToolbarHoverDelay.init) ?? .default,
+      animationSpeed: defaults.string(forKey: "toolbarAnimationSpeed").flatMap(ToolbarAnimationSpeed.init) ?? .default)
     hotKeyBindings = HotKeys.loadBindings(from: defaults)
     statusPanel = DetectionStatusPanel(
       preferences: screenCapture.preferences,
@@ -758,7 +772,8 @@ final class BlurManager {
     let saved = id.flatMap { profiles.match($0, domain: domain) }
     for old in blurs where old.owner == player.owner || (id != nil && old.bundleIdentifier == id) { detach(old) }
     let blur = AppBlur(
-      area: relativeArea, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength, domain: domain)
+      area: relativeArea, player: player, style: saved?.style ?? style, strength: saved?.strength ?? strength, domain: domain,
+      toolbarPreferences: toolbarPreferences)
     attach(blur)
     save(blur)
     isEnabled = true
@@ -902,7 +917,7 @@ final class BlurManager {
     attach(
       AppBlur(
         area: profile.area, player: player, style: profile.style, strength: profile.strength, domain: profile.domain,
-        referenceSize: profile.referenceSize))
+        referenceSize: profile.referenceSize, toolbarPreferences: toolbarPreferences))
     if profile.referenceSize == nil, let blur = blurs.last { save(blur) }
   }
 

@@ -205,11 +205,13 @@ private final class BackdropView: NSView {
       onStyleChange: { _ in }, onStrengthChange: { _ in }, onPopoverVisibilityChange: { _ in }))
 
   var shots: [(String, CGImage)] = []
-  for (label, isLight, mode, showPopover) in [
-    ("Light scene — Hover + Style Popover", true, ToolbarPanel.Mode.hover, true),
-    ("Dark scene — Hover + Style Popover", false, ToolbarPanel.Mode.hover, true),
-    ("Light scene — Adjust Toolbar", true, ToolbarPanel.Mode.adjust, false),
-    ("Dark scene — Adjust Toolbar", false, ToolbarPanel.Mode.adjust, false),
+  for (label, isLight, mode, showPopover, alignment) in [
+    ("Light scene — Hover following the pointer + Style Popover", true, ToolbarPanel.Mode.hover, true, ToolbarAlignment.followPointer),
+    ("Dark scene — Hover following the pointer + Style Popover", false, ToolbarPanel.Mode.hover, true, .followPointer),
+    ("Light scene — Hover centered on the blur bar", true, ToolbarPanel.Mode.hover, false, .center),
+    ("Dark scene — Hover centered on the blur bar", false, ToolbarPanel.Mode.hover, false, .center),
+    ("Light scene — Adjust Toolbar", true, ToolbarPanel.Mode.adjust, false, .center),
+    ("Dark scene — Adjust Toolbar", false, ToolbarPanel.Mode.adjust, false, .center),
   ] {
     let backdrop = NSPanel(
       contentRect: NSRect(x: visible.minX + 40, y: visible.minY + 120, width: boxW, height: boxH),
@@ -227,11 +229,13 @@ private final class BackdropView: NSView {
     blurPanel.cover(barRect, style: .gaussian, strength: .medium)
     blurPanel.level = .floating
     blurPanel.orderFrontRegardless()
+    // The pointer rests left of center; the centered option ignores it.
+    let anchorX = mode == .hover ? alignment.anchorX(pointerX: barRect.x + 150) : nil
     if mode == .hover {
-      toolbar.prepareHover(bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: barRect.midX)
+      toolbar.prepareHover(bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: anchorX)
       spin(0.4)
     }
-    toolbar.show(mode: mode, bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: barRect.midX)
+    toolbar.show(mode: mode, bar: barRect, screen: stageRect, playerBounds: stageRect, anchorX: anchorX)
     spin(0.5)
     toolbar.triggerStylePopoverForCheck(showPopover)
     spin(0.5)
