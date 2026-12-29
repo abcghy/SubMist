@@ -2,24 +2,33 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Mist over the subtitles, so you listen instead of read.**
+**Listen first. Peek when you need a word.**
 
-SubMist is a macOS menu bar app that blurs burned-in subtitles in any video, in any player or browser. It is made for people learning a language by watching videos whose subtitles cannot be turned off.
+SubMist is a macOS menu bar app that helps you practise listening with videos that have burned-in subtitles. Draw a box over the subtitles to blur them, then hold a shortcut to read a line you missed. The blur follows the player window and leaves the video file untouched.
 
-> **Status: early development.** See the [roadmap](ROADMAP.md).
+[Installation](#install-and-open-submist) · [Build from source](#building) · [Roadmap](ROADMAP.md)
 
-## Planned features
+## Try it without granting permissions
 
-- **Real blur, not a black bar.** The picture's colours still come through; the text does not.
-- **One-key subtitle detection.** Press a shortcut and on-device OCR finds the subtitles and places the blur.
-- **Stays with the video.** The blur belongs to the player window. Switch to a chat app and it does not get in the way.
-- **Peek.** Hold a key to see the subtitles for a moment, release to hide them again.
-- **Remembers.** Each app or website keeps its own position.
-- **Native and local.** Built with system frameworks only. Nothing leaves your computer.
+1. Open a video and wait for a subtitle to appear.
+2. Choose **Draw Area to Blur…** from the SubMist menu and drag a rectangle over the subtitles. Press Esc to cancel.
+3. Hold **⌥⇧Space** to read the subtitles. Release the keys to blur them again.
 
-## Platforms
+Hover over the blur to adjust its position, size or style. SubMist remembers the position and style for each app.
 
-macOS 14 or later comes first. Windows and Linux may follow; the shared logic is kept free of macOS-only code for that reason. See [architecture](docs/ARCHITECTURE.md).
+| Action | Default shortcut |
+| --- | --- |
+| Draw a blur area | ⌥⇧D |
+| Toggle blur | ⌥⇧B |
+| Peek | Hold ⌥⇧Space |
+| Detect subtitles | ⌥⇧S |
+
+You can change these shortcuts in Settings. ⌥ means Option and ⇧ means Shift.
+
+## Optional features and privacy
+
+- **Detect subtitles.** Press ⌥⇧S while subtitles are visible. With Screen Recording permission, SubMist samples a few frames from the player and locates the text on your Mac. If it detects bilingual subtitles, you can choose which language to blur. SubMist doesn’t save or upload the frames.
+- **Remember settings by website.** In Safari and Chromium-based browsers, allow Automation access and draw a new area on each site. SubMist uses just the domain to identify the site. Without access, settings still work per app.
 
 ## Install and open SubMist
 
@@ -38,7 +47,9 @@ To update, quit SubMist and replace it in Applications. If you previously grante
 
 ## Building
 
-Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands. So far, you can draw an area over any player window from the menu bar to blur it, move and resize it, and pick a style.
+Needs Xcode 26 or later. Open `macOS/SubMist.xcodeproj` and run, or see [AGENTS.md](AGENTS.md) for the commands.
+
+See the [architecture guide](docs/ARCHITECTURE.md) for a tour of the code.
 
 ## Contributing
 
