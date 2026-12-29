@@ -678,19 +678,25 @@ setbuf(stdout, nil)
   check(
     now.y - rest.y > 8 && hitNow == toolbar.panels[1].windowNumber && !toolbar.ownWindowIDs.contains(hitVacated),
     "mid-flight clicks follow the drawn capsule", "offset \(now.y - rest.y), hit \(hitNow) vacated \(hitVacated)")
-  toolbar.manualClockForCheck = false
   toolbar.hide(immediate: true)
 
-  // The speed setting applies to the next animation of the capsules and the style card.
+  // Keep the manual clock: a delayed display callback advances the spring by at most 40 ms.
+  let frameDuration = 1.0 / 120
   var settleTimes: [ToolbarAnimationSpeed: Double] = [:]
   for speed in ToolbarAnimationSpeed.allCases {
     toolbar.animationSpeed = speed
     show(.above)
-    let enter = wait(3) { toolbar.motions.allSatisfy(\.isSettled) }
-    settleTimes[speed] = enter
+    for frame in 1...(3 * 120) {
+      toolbar.advanceForCheck(by: frameDuration)
+      if toolbar.motions.allSatisfy({ $0.isSettled && $0.opacity == 1 }) {
+        settleTimes[speed] = Double(frame) * frameDuration
+        break
+      }
+    }
+    toolbar.setStylePopoverOpen(true)
     check(
       toolbar.motions.allSatisfy { $0.timing == speed.timing && $0.spring.duration == speed.timing.enterDuration }
-        && toolbar.popoverMotion.timing == speed.timing,
+        && toolbar.popoverMotion.timing == speed.timing && toolbar.popoverMotion.spring.duration == speed.timing.popoverEnterDuration,
       "\(speed) speed drives the capsules and the style card")
     toolbar.hide(immediate: true)
   }
@@ -700,6 +706,7 @@ setbuf(stdout, nil)
     "faster speeds settle sooner",
     settleTimes.map { "\($0.key) \(Int(($0.value) * 1000)) ms" }.sorted().joined(separator: ", "))
   toolbar.animationSpeed = .default
+  toolbar.manualClockForCheck = false
 
   toolbar.accessibilityForCheck = (true, true)
   show(.above)
