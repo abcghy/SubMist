@@ -85,7 +85,14 @@ final class AppBlur: Identifiable {
   var visibleArea: Rect { currentVisibleArea }
   var currentPlayerFrame: Rect { playerFrame }
 
-  @ObservationIgnored private(set) var hoverMachine = ToolbarHoverMachine()
+  @ObservationIgnored private(set) var hoverMachine: ToolbarHoverMachine
+  /// Shared hover toolbar settings; a change applies from the next dwell and animation.
+  @ObservationIgnored var toolbarPreferences: ToolbarPreferences {
+    didSet {
+      hoverMachine.showDelay = toolbarPreferences.hoverDelay.seconds
+      toolbarPanel.animationSpeed = toolbarPreferences.animationSpeed
+    }
+  }
   @ObservationIgnored private var hoverTimer: Timer?
   @ObservationIgnored private var bounceX = SpringValue(value: 0)
   @ObservationIgnored private var bounceY = SpringValue(value: 0)
@@ -105,9 +112,11 @@ final class AppBlur: Identifiable {
 
   init(
     area: RelativeArea, player: WindowSnapshot, style: BlurStyle = .glass, strength: BlurStrength = .medium, domain: WebsiteDomain? = nil,
-    referenceSize: Size? = nil
+    referenceSize: Size? = nil, toolbarPreferences: ToolbarPreferences = ToolbarPreferences()
   ) {
     self.domain = domain
+    self.toolbarPreferences = toolbarPreferences
+    hoverMachine = ToolbarHoverMachine(showDelay: toolbarPreferences.hoverDelay.seconds)
     owner = player.owner
     let app = NSRunningApplication(processIdentifier: pid_t(player.owner))
     bundleIdentifier = app?.bundleIdentifier
@@ -127,6 +136,7 @@ final class AppBlur: Identifiable {
     toolbarPanel = ToolbarPanel(
       style: style,
       strength: strength,
+      animationSpeed: toolbarPreferences.animationSpeed,
       callbacks: ToolbarPanel.Callbacks(
         onPeekChange: { [weak self] peeking in self?.onPeekChange?(peeking) },
         onAdjust: { [weak self] in self?.isAdjusting = true },
@@ -441,20 +451,24 @@ final class AppBlur: Identifiable {
   private func applyHoverPhase() {
     guard !isAdjusting, !isScanning else { return }
     switch hoverMachine.phase {
-    case .idle:
-      panel.setHintOpacity(0)
-      toolbarPanel.hide()
-    case .hint:
-      panel.setHintOpacity(0.45)
-      toolbarPanel.hide()
-    case .visible(let anchorX):
+    case .idle, .hint:
+      panel.setHintOpacity(hoverMachine.phase == .hint ? 0.45 : 0)
+      guard let pointerX = hoverMachine.pendingAnchorX else {
+        toolbarPanel.hide()
+        return
+      }
+      let anchorX = toolbarPreferences.alignment.anchorX(pointerX: pointerX)
       let screen = screenForToolbar()
-      let estimatedSize = Size(width: 280, height: ToolbarLayout.toolbarHeight)
-      let proposed = ToolbarLayout.compute(
-        bar: currentVisibleArea, toolbarSize: estimatedSize, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
-      let blocked = OverlayStacking.isToolbarBlocked(
-        windows: lastWindows, player: lastPlayerID, ownWindowIDs: ownWindowIDs, area: currentVisibleArea, toolbar: proposed.frame)
-      if blocked {
+      // The warm-up windows float above other apps just like the toolbar, so they need the same clear spot.
+      if isHoverToolbarBlocked(screen: screen, anchorX: anchorX) {
+        toolbarPanel.hide()
+      } else {
+        toolbarPanel.prepareHover(bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
+      }
+    case .visible(let pointerX):
+      let anchorX = toolbarPreferences.alignment.anchorX(pointerX: pointerX)
+      let screen = screenForToolbar()
+      if isHoverToolbarBlocked(screen: screen, anchorX: anchorX) {
         isToolbarBlocked = true
         hoverMachine.setBlocked(true)
         cancelHoverTimer()
@@ -465,6 +479,13 @@ final class AppBlur: Identifiable {
       panel.setHintOpacity(lastPeeking ? 0 : 0.30)
       toolbarPanel.show(mode: .hover, bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
     }
+  }
+
+  /// The toolbar frame is only known once it shows, so `isToolbarBlocked` cannot see a window over where it would rest.
+  private func isHoverToolbarBlocked(screen: Rect, anchorX: Double?) -> Bool {
+    let layout = toolbarPanel.hoverLayout(bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
+    return OverlayStacking.isToolbarBlocked(
+      windows: lastWindows, player: lastPlayerID, ownWindowIDs: ownWindowIDs, area: currentVisibleArea, toolbar: layout.frame)
   }
 
   private func scheduleHoverTimer(now: Double) {

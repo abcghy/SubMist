@@ -2,7 +2,7 @@
 public enum ToolbarHoverPhase: Equatable, Sendable {
   /// Hidden; no visual reaction on the blur bar.
   case idle
-  /// Pointer dwelled for 0.18 s on the blur bar: subtle border pre-cue before the toolbar slides out.
+  /// Pointer dwelled for `hintDelay` on the blur bar: subtle border pre-cue before the toolbar slides out.
   case hint
   /// Toolbar is visible, horizontally anchored near `anchorX`.
   case visible(anchorX: Double)
@@ -16,19 +16,24 @@ public enum ToolbarHoverPhase: Equatable, Sendable {
 /// Pure state machine governing when the hover toolbar appears and dismisses.
 /// All timing rules match `docs/design/README.md`:
 /// - Pass-through quickly: no reaction.
-/// - Dwell on the blur bar moving <= 24 pt: hint at 0.18 s, toolbar at 0.40 s.
-/// - Click on the blur bar before 0.40 s: click passes through and suppresses dwell until leaving the bar.
+/// - Dwell on the blur bar moving <= 24 pt: hint at `hintDelay`, toolbar at `showDelay` (design: 0.18 s and 0.40 s).
+/// - Click on the blur bar before `showDelay`: click passes through and suppresses dwell until leaving the bar.
 /// - Leave blur bar + toolbar (+ popover) expanded by 16 pt: dismiss after 0.50 s.
 /// - No pointer movement for 3.0 s while toolbar is visible (outside toolbar/popover): dismiss, and require > 24 pt movement to restart.
 public struct ToolbarHoverMachine: Equatable, Sendable {
-  public static let hintDelay = 0.18
-  public static let showDelay = 0.40
+  public static let defaultShowDelay = 0.40
+  /// The design's hint comes at 0.18 s of 0.40 s; shorter dwells keep the same proportion.
+  public static let hintRatio = 0.45
   public static let moveThreshold = 24.0
   public static let keepOutset = 16.0
   public static let leaveHideDelay = 0.50
   public static let idleHideDelay = 3.00
 
   public private(set) var phase: ToolbarHoverPhase = .idle
+  /// Takes effect from the next dwell.
+  public var showDelay: Double
+  /// Whole milliseconds, so the design's 0.40 s still gives exactly 0.18 s.
+  public var hintDelay: Double { (showDelay * Self.hintRatio * 1000).rounded() / 1000 }
 
   private var dwellAnchor: Point?
   private var lastPointer: Point?
@@ -39,7 +44,11 @@ public struct ToolbarHoverMachine: Equatable, Sendable {
   private var clickSuppressed = false
   private var parkedAnchor: Point?
 
-  public init() {}
+  public init(showDelay: Double = Self.defaultShowDelay) {
+    self.showDelay = showDelay
+  }
+
+  public var pendingAnchorX: Double? { showDeadline == nil ? nil : lastPointer?.x }
 
   /// Earliest timestamp when `advance(to:)` should next be called, or nil when completely idle.
   public var nextDeadline: Double? {
@@ -76,8 +85,8 @@ public struct ToolbarHoverMachine: Equatable, Sendable {
       if exceededThreshold {
         dwellAnchor = point
         phase = .idle
-        hintDeadline = now + Self.hintDelay
-        showDeadline = now + Self.showDelay
+        hintDeadline = now + hintDelay
+        showDeadline = now + showDelay
       }
 
     case .visible:
@@ -105,7 +114,7 @@ public struct ToolbarHoverMachine: Equatable, Sendable {
     }
   }
 
-  /// Processes a left click at `now`. Clicking the blur bar before 0.40 s cancels dwell until the pointer leaves the bar.
+  /// Processes a left click at `now`. Clicking the blur bar before `showDelay` cancels dwell until the pointer leaves the bar.
   public mutating func pointerClicked(at point: Point, at now: Double, bar: Rect, toolbar: Rect?, popover: Rect?) {
     lastPointer = point
     switch phase {

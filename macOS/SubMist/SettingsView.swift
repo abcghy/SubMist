@@ -335,6 +335,10 @@ private struct GeneralSettingsTab: View {
           preferences: preferences, allowsDefault: false)
       }
 
+      Section(preferences.localized("Hover Toolbar")) {
+        HoverToolbarSettings(selection: $manager.toolbarPreferences, preferences: preferences)
+      }
+
       Section(preferences.localized("Subtitle Detection")) {
         SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
         Text(
@@ -948,6 +952,28 @@ extension SubtitleMaskLanguage {
     case .chinese: preferences.localized("Chinese Only")
     case .english: preferences.localized("English Only")
     case .japanese: preferences.localized("Japanese Only")
+    }
+  }
+}
+
+private struct HoverToolbarSettings: View {
+  @Binding var selection: ToolbarPreferences
+  let preferences: AppPreferences
+
+  var body: some View {
+    Picker(preferences.localized("Position"), selection: $selection.alignment) {
+      Text(preferences.localized("Follow Pointer")).tag(ToolbarAlignment.followPointer)
+      Text(preferences.localized("Center on Blur Bar")).tag(ToolbarAlignment.center)
+    }
+    Picker(preferences.localized("Hover Delay"), selection: $selection.hoverDelay) {
+      Text(preferences.localized("Short (0.15 s)")).tag(ToolbarHoverDelay.short)
+      Text(preferences.localized("Medium (0.25 s)")).tag(ToolbarHoverDelay.medium)
+      Text(preferences.localized("Long (0.4 s)")).tag(ToolbarHoverDelay.long)
+    }
+    Picker(preferences.localized("Animation Speed"), selection: $selection.animationSpeed) {
+      Text(preferences.localized("Snappy")).tag(ToolbarAnimationSpeed.snappy)
+      Text(preferences.localized("Standard")).tag(ToolbarAnimationSpeed.standard)
+      Text(preferences.localized("Gentle")).tag(ToolbarAnimationSpeed.gentle)
     }
   }
 }
