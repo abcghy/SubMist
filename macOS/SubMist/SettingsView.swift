@@ -187,8 +187,10 @@ final class AppWindows: NSObject, NSWindowDelegate {
 
   func openSettings(tab: SettingsTab? = nil) {
     if let tab { settingsState.selectedTab = tab }
+    settingsState.columnVisibility = .all
     let window = settingsWindow ?? makeSettingsWindow()
     settingsWindow = window
+    (window.contentViewController as? SettingsHostingController)?.restoreSidebar()
     window.title = settingsState.selectedTab.title(preferences)
     NSApp.activate()
     window.orderFrontRegardless()
@@ -238,14 +240,16 @@ final class AppWindows: NSObject, NSWindowDelegate {
       onShowOnboarding: { [weak self] in self?.openOnboarding() },
       onDrawArea: { [weak self] in self?.startDrawingFromSettings() }
     )
-    let controller = NSHostingController(rootView: rootView)
+    let controller = SettingsHostingController(rootView: rootView)
+    // Keep the same window minimum across forms, independent of the toolbar's safe area.
+    controller.sizingOptions.remove(.minSize)
     let window = NSWindow(contentViewController: controller)
     window.title = settingsState.selectedTab.title(preferences)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     window.toolbarStyle = .unified
     window.toolbar = NSToolbar(identifier: "Settings")
     window.titlebarSeparatorStyle = .none
-    window.minSize = NSSize(width: 620, height: 460)
+    window.contentMinSize = SettingsView.minimumSize
     window.isReleasedWhenClosed = false
     window.delegate = self
     window.setContentSize(NSSize(width: 700, height: 580))
@@ -278,22 +282,52 @@ final class AppWindows: NSObject, NSWindowDelegate {
   }
 }
 
+private final class SettingsHostingController: NSHostingController<SettingsView> {
+  override func viewDidLayout() {
+    super.viewDidLayout()
+    // SwiftUI can reset this when replacing the detail view.
+    if let sidebar = sidebar(in: view), sidebar.canCollapse {
+      sidebar.canCollapse = false
+    }
+  }
+
+  func restoreSidebar() {
+    // Divider drags can leave AppKit collapsed even when SwiftUI still reports both columns.
+    if let sidebar = sidebar(in: view), sidebar.isCollapsed {
+      sidebar.isCollapsed = false
+    }
+  }
+
+  private func sidebar(in view: NSView) -> NSSplitViewItem? {
+    if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
+      return controller.splitViewItems.first { $0.behavior == .sidebar }
+    }
+    for child in view.subviews {
+      if let item = sidebar(in: child) { return item }
+    }
+    return nil
+  }
+}
+
 @MainActor
 @Observable
 final class SettingsWindowState {
+  var columnVisibility: NavigationSplitViewVisibility = .all
   var selectedTab: SettingsTab = .general
 }
 
 struct SettingsView: View {
+  static let minimumSize = NSSize(width: 620, height: 460)
+
   @Bindable var manager: BlurManager
   @Bindable var preferences: AppPreferences
-  let state: SettingsWindowState
+  @Bindable var state: SettingsWindowState
   let onSelect: (String) -> Void
   let onShowOnboarding: () -> Void
   let onDrawArea: () -> Void
 
   var body: some View {
-    NavigationSplitView(columnVisibility: .constant(.all)) {
+    NavigationSplitView(columnVisibility: $state.columnVisibility) {
       List(
         selection: Binding<SettingsTab?>(
           get: { state.selectedTab },
@@ -310,6 +344,10 @@ struct SettingsView: View {
       .toolbar(removing: .sidebarToggle)
     } detail: {
       detail.navigationTitle(state.selectedTab.title(preferences))
+    }
+    .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+    .onChange(of: state.columnVisibility) { _, visibility in
+      if visibility != .all { state.columnVisibility = .all }
     }
     .onChange(of: state.selectedTab) { _, tab in onSelect(tab.title(preferences)) }
     .environment(\.locale, preferences.locale)

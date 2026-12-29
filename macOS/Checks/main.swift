@@ -117,12 +117,11 @@ setbuf(stdout, nil)
   guard let selectedIndex = expected.firstIndex(where: { $0.0 == selected }) else { return false }
   func matches(_ view: NSView) -> Bool {
     // A grouped Form can also contain a table. Match the ordered rows of one list, never labels across the window.
-    if let table = view as? NSTableView, table.numberOfRows == expected.count,
+    if let table = view as? NSTableView, !table.isHiddenOrHasHiddenAncestor, !table.visibleRect.isEmpty,
+      table.numberOfRows == expected.count,
       table.selectedRowIndexes == IndexSet(integer: selectedIndex)
     {
-      let rows = table.accessibilityRows() ?? []
       return expected.enumerated().allSatisfy { index, item in
-        if rows.indices.contains(index), containsLabel(item.1, under: rows[index] as AnyObject) { return true }
         guard let row = table.rowView(atRow: index, makeIfNecessary: false) else { return false }
         return containsLabel(item.1, under: row)
       }
@@ -131,6 +130,31 @@ setbuf(stdout, nil)
   }
   guard let content = window?.contentView else { return false }
   return matches(content)
+}
+
+@MainActor func checkSettingsSidebarRecovery(_ windows: AppWindows, preferences: AppPreferences) {
+  func findSplit(_ view: NSView) -> NSSplitView? {
+    if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count == 2 { return split }
+    for child in view.subviews {
+      if let split = findSplit(child) { return split }
+    }
+    return nil
+  }
+  guard let window = windows.settingsWindow, let content = window.contentView, let split = findSplit(content) else {
+    check(false, "settings window has a sidebar divider")
+    return
+  }
+  split.setPosition(0, ofDividerAt: 0)
+  spin(0.3)
+  window.close()
+  windows.openSettings()
+  check(
+    wait(3) {
+      windows.settingsWindow === window && window.isVisible
+        && settingsSidebar(in: window, preferences: preferences, selected: .apps)
+        && containsLabel(preferences.localized("Remember blur by website"), in: window)
+    } != nil,
+    "reopening the same settings page after moving the divider keeps the sidebar visible")
 }
 
 @MainActor func checkCorruptProfileSettings(
@@ -1332,7 +1356,14 @@ setbuf(stdout, nil)
           && containsLabel(label, in: windows.settingsWindow)
       } != nil,
       "settings sidebar has 4 ordered sections and selects the matching detail", "\(tab): \(label)")
+    windows.settingsWindow?.contentView?.layoutSubtreeIfNeeded()
+    let minimum = windows.settingsWindow?.minSize ?? .zero
+    let contentMinimum = windows.settingsWindow?.contentMinSize ?? .zero
+    check(
+      minimum.width >= 620 && minimum.height >= 460 && contentMinimum.width >= 620 && contentMinimum.height >= 460,
+      "settings minimum survives layout", "\(tab): window \(minimum), content \(contentMinimum)")
   }
+  checkSettingsSidebarRecovery(windows, preferences: preferences)
   check(
     !containsStaticText(preferences.localized("App settings could not be saved. Changes are temporary."), in: windows.settingsWindow),
     "healthy Apps settings show no profile error")
