@@ -5,12 +5,30 @@ import ServiceManagement
 import SubMistCore
 import SwiftUI
 
-/// Tabs shown in the native macOS Settings window.
-enum SettingsTab: Hashable {
+enum SettingsTab: CaseIterable, Hashable {
   case general
   case style
   case shortcuts
   case apps
+
+  @MainActor
+  func title(_ preferences: AppPreferences) -> String {
+    switch self {
+    case .general: preferences.localized("General")
+    case .style: preferences.localized("Style")
+    case .shortcuts: preferences.localized("Shortcuts")
+    case .apps: preferences.localized("Apps")
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .general: "gearshape"
+    case .style: "slider.horizontal.3"
+    case .shortcuts: "keyboard"
+    case .apps: "macwindow"
+    }
+  }
 }
 
 /// Persists non-blur app settings (language and onboarding state) and resolves the active locale.
@@ -171,7 +189,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
     if let tab { settingsState.selectedTab = tab }
     let window = settingsWindow ?? makeSettingsWindow()
     settingsWindow = window
-    window.title = preferences.localized("SubMist Settings")
+    window.title = settingsState.selectedTab.title(preferences)
     NSApp.activate()
     window.orderFrontRegardless()
     window.makeKeyAndOrderFront(nil)
@@ -197,7 +215,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
 
   func updateWindowTitles() {
     manager.screenCapture.updateWindowTitle()
-    settingsWindow?.title = preferences.localized("SubMist Settings")
+    settingsWindow?.title = settingsState.selectedTab.title(preferences)
     onboardingWindow?.title = preferences.localized("Welcome to SubMist")
   }
 
@@ -216,16 +234,21 @@ final class AppWindows: NSObject, NSWindowDelegate {
       manager: manager,
       preferences: preferences,
       state: settingsState,
+      onSelect: { [weak self] title in self?.settingsWindow?.title = title },
       onShowOnboarding: { [weak self] in self?.openOnboarding() },
       onDrawArea: { [weak self] in self?.startDrawingFromSettings() }
     )
     let controller = NSHostingController(rootView: rootView)
     let window = NSWindow(contentViewController: controller)
-    window.title = preferences.localized("SubMist Settings")
-    window.styleMask = [.titled, .closable, .miniaturizable]
+    window.title = settingsState.selectedTab.title(preferences)
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    window.toolbarStyle = .unified
+    window.toolbar = NSToolbar(identifier: "Settings")
+    window.titlebarSeparatorStyle = .none
+    window.minSize = NSSize(width: 620, height: 460)
     window.isReleasedWhenClosed = false
     window.delegate = self
-    window.setContentSize(NSSize(width: 520, height: 460))
+    window.setContentSize(NSSize(width: 700, height: 580))
     window.center()
     return window
   }
@@ -261,34 +284,49 @@ final class SettingsWindowState {
   var selectedTab: SettingsTab = .general
 }
 
-/// Native four-tab macOS Settings window: General, Style, Shortcuts, and Apps.
 struct SettingsView: View {
   @Bindable var manager: BlurManager
   @Bindable var preferences: AppPreferences
-  @Bindable var state: SettingsWindowState
+  let state: SettingsWindowState
+  let onSelect: (String) -> Void
   let onShowOnboarding: () -> Void
   let onDrawArea: () -> Void
 
   var body: some View {
-    TabView(selection: $state.selectedTab) {
-      GeneralSettingsTab(manager: manager, preferences: preferences, onShowOnboarding: onShowOnboarding)
-        .tabItem { Label(preferences.localized("General"), systemImage: "gearshape") }
-        .tag(SettingsTab.general)
-
-      StyleSettingsTab(manager: manager, preferences: preferences)
-        .tabItem { Label(preferences.localized("Style"), systemImage: "slider.horizontal.3") }
-        .tag(SettingsTab.style)
-
-      ShortcutsSettingsTab(manager: manager, preferences: preferences)
-        .tabItem { Label(preferences.localized("Shortcuts"), systemImage: "keyboard") }
-        .tag(SettingsTab.shortcuts)
-
-      AppsSettingsTab(manager: manager, preferences: preferences, onDrawArea: onDrawArea)
-        .tabItem { Label(preferences.localized("Apps"), systemImage: "macwindow") }
-        .tag(SettingsTab.apps)
+    NavigationSplitView(columnVisibility: .constant(.all)) {
+      List(
+        selection: Binding<SettingsTab?>(
+          get: { state.selectedTab },
+          set: { if let tab = $0 { state.selectedTab = tab } }
+        )
+      ) {
+        ForEach(SettingsTab.allCases, id: \.self) { tab in
+          Label(tab.title(preferences), systemImage: tab.symbol)
+            .tag(tab)
+        }
+      }
+      .listStyle(.sidebar)
+      .navigationSplitViewColumnWidth(190)
+      .toolbar(removing: .sidebarToggle)
+    } detail: {
+      detail.navigationTitle(state.selectedTab.title(preferences))
     }
-    .frame(width: 520, height: 460)
+    .onChange(of: state.selectedTab) { _, tab in onSelect(tab.title(preferences)) }
     .environment(\.locale, preferences.locale)
+  }
+
+  @ViewBuilder
+  private var detail: some View {
+    switch state.selectedTab {
+    case .general:
+      GeneralSettingsTab(manager: manager, preferences: preferences, onShowOnboarding: onShowOnboarding)
+    case .style:
+      StyleSettingsTab(manager: manager, preferences: preferences)
+    case .shortcuts:
+      ShortcutsSettingsTab(manager: manager, preferences: preferences)
+    case .apps:
+      AppsSettingsTab(manager: manager, preferences: preferences, onDrawArea: onDrawArea)
+    }
   }
 }
 
@@ -302,7 +340,7 @@ private struct GeneralSettingsTab: View {
 
   var body: some View {
     Form {
-      Section(preferences.localized("Startup")) {
+      Section {
         Toggle(
           preferences.localized("Launch SubMist at login"),
           isOn: Binding(
@@ -327,30 +365,6 @@ private struct GeneralSettingsTab: View {
             .font(.caption)
             .foregroundStyle(.orange)
         }
-      }
-
-      Section {
-        ResizePicker(
-          selection: Binding(get: { manager.defaultResizeBehavior }, set: { manager.defaultResizeBehavior = $0 ?? .proportional }),
-          preferences: preferences, allowsDefault: false)
-      }
-
-      Section(preferences.localized("Hover Toolbar")) {
-        HoverToolbarSettings(selection: $manager.toolbarPreferences, preferences: preferences)
-      }
-
-      Section(preferences.localized("Subtitle Detection")) {
-        SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
-        Text(
-          preferences.localized(
-            "When bilingual subtitles are detected, only the selected language is blurred regardless of top or bottom order.")
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      }
-
-      Section(preferences.localized("Language")) {
         Picker(preferences.localized("Interface Language"), selection: $preferences.language) {
           Text(preferences.localized("Follow System")).tag(AppLanguage.system)
           Text(preferences.localized("English")).tag(AppLanguage.english)
@@ -361,17 +375,31 @@ private struct GeneralSettingsTab: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
-      }
-
-      Section(preferences.localized("Guide")) {
         HStack {
           Text(preferences.localized("Need a refresher on drawing a blur area?"))
             .foregroundStyle(.secondary)
           Spacer()
-          Button(preferences.localized("Show Welcome Guide…")) {
-            onShowOnboarding()
-          }
+          Button(preferences.localized("Show Welcome Guide…"), action: onShowOnboarding)
+            .fixedSize()
         }
+      }
+
+      Section(preferences.localized("Hover Toolbar")) {
+        HoverToolbarSettings(selection: $manager.toolbarPreferences, preferences: preferences)
+      }
+
+      Section(preferences.localized("Subtitle Detection")) {
+        ResizePicker(
+          selection: Binding(get: { manager.defaultResizeBehavior }, set: { manager.defaultResizeBehavior = $0 ?? .proportional }),
+          preferences: preferences, allowsDefault: false)
+        SubtitleMaskLanguagePicker(selection: $manager.subtitleMaskLanguage, preferences: preferences)
+        Text(
+          preferences.localized(
+            "When bilingual subtitles are detected, only the selected language is blurred regardless of top or bottom order.")
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       }
     }
     .formStyle(.grouped)
@@ -502,7 +530,8 @@ private struct StylePreviewCard: View {
       sampleVideoScene
       blurOverlay
     }
-    .frame(height: 112)
+    .frame(maxWidth: .infinity)
+    .frame(height: 128)
     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -532,6 +561,7 @@ private struct StylePreviewCard: View {
       VStack {
         Spacer()
         sampleSubtitle
+          .padding(.horizontal, 24)
           .padding(.bottom, 19)
       }
     }
@@ -544,6 +574,7 @@ private struct StylePreviewCard: View {
       .shadow(color: .black, radius: 1, x: 0, y: 1)
       .shadow(color: .black.opacity(0.9), radius: 2, x: 0, y: 0)
       .lineLimit(1)
+      .minimumScaleFactor(0.85)
   }
 
   @ViewBuilder
@@ -668,6 +699,7 @@ private struct ShortcutsSettingsTab: View {
             transientIssues.removeAll()
             manager.resetHotKeys(notify: false)
           }
+          .fixedSize()
           .disabled(manager.hotKeyBindings == .standard && manager.hotKeyIssues.isEmpty && transientIssues.isEmpty)
         }
       }
@@ -779,7 +811,6 @@ private struct AppsSettingsTab: View {
   let onDrawArea: () -> Void
 
   var body: some View {
-    // Keep a single root view so TabView never splits conditional banners into extra tabs.
     Form {
       if manager.profileFileError {
         Section {
@@ -822,6 +853,8 @@ private struct AppsSettingsTab: View {
       if manager.blurs.isEmpty && manager.profiles.apps.isEmpty && manager.profiles.websites.isEmpty {
         Section(preferences.localized("No Apps Blurred Yet")) {
           Text(preferences.localized("Draw a blur area over a video player to see and manage it here."))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
           Button(preferences.localized("Draw Area to Blur…"), action: onDrawArea)
         }
       }

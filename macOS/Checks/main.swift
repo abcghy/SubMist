@@ -84,13 +84,6 @@ setbuf(stdout, nil)
   spin(0.3)
   return true
 }
-@MainActor func findTabView(in view: NSView) -> NSTabView? {
-  if let tabView = view as? NSTabView { return tabView }
-  for subview in view.subviews {
-    if let found = findTabView(in: subview) { return found }
-  }
-  return nil
-}
 @MainActor func containsStaticText(_ expected: String, in window: NSWindow?) -> Bool {
   func find(_ element: AnyObject) -> Bool {
     if element.accessibilityRole?() == .staticText {
@@ -104,16 +97,42 @@ setbuf(stdout, nil)
 }
 /// True when any element reads out `expected` as its label, title or value.
 @MainActor func containsLabel(_ expected: String, in window: NSWindow?) -> Bool {
-  func find(_ element: AnyObject) -> Bool {
-    let value: Any? = element.accessibilityValue?()
-    if element.accessibilityLabel?() == expected || element.accessibilityTitle?() == expected || value as? String == expected {
-      return true
+  guard let content = window?.contentView else { return false }
+  return containsLabel(expected, under: content)
+}
+
+@MainActor func containsLabel(_ expected: String, under element: AnyObject) -> Bool {
+  let value: Any? = element.accessibilityValue?()
+  if element.accessibilityLabel?() == expected || element.accessibilityTitle?() == expected || value as? String == expected {
+    return true
+  }
+  return (element.accessibilityChildren?() ?? []).contains { containsLabel(expected, under: $0 as AnyObject) }
+}
+
+@MainActor func settingsSidebar(in window: NSWindow?, preferences: AppPreferences, selected: SettingsTab) -> Bool {
+  let expected: [(SettingsTab, String)] = [
+    (.general, preferences.localized("General")), (.style, preferences.localized("Style")),
+    (.shortcuts, preferences.localized("Shortcuts")), (.apps, preferences.localized("Apps")),
+  ]
+  guard let selectedIndex = expected.firstIndex(where: { $0.0 == selected }) else { return false }
+  func matches(_ view: NSView) -> Bool {
+    // A grouped Form can also contain a table. Match the ordered rows of one list, never labels across the window.
+    if let table = view as? NSTableView, table.numberOfRows == expected.count,
+      table.selectedRowIndexes == IndexSet(integer: selectedIndex)
+    {
+      let rows = table.accessibilityRows() ?? []
+      return expected.enumerated().allSatisfy { index, item in
+        if rows.indices.contains(index), containsLabel(item.1, under: rows[index] as AnyObject) { return true }
+        guard let row = table.rowView(atRow: index, makeIfNecessary: false) else { return false }
+        return containsLabel(item.1, under: row)
+      }
     }
-    return (element.accessibilityChildren?() ?? []).contains { find($0 as AnyObject) }
+    return view.subviews.contains(where: matches)
   }
   guard let content = window?.contentView else { return false }
-  return find(content)
+  return matches(content)
 }
+
 @MainActor func checkCorruptProfileSettings(
   defaults: UserDefaults, preferences: AppPreferences, screenCapture: ScreenCapturePermission
 ) {
@@ -130,24 +149,16 @@ setbuf(stdout, nil)
   let windows = AppWindows(manager: manager, preferences: preferences)
   windows.openSettings(tab: .apps)
   defer { windows.settingsWindow?.close() }
-  spin(0.4)
-
-  let expectedTabs = [
-    preferences.localized("General"),
-    preferences.localized("Style"),
-    preferences.localized("Shortcuts"),
-    preferences.localized("Apps"),
-  ]
-  let tabLabels = windows.settingsWindow?.contentView.flatMap(findTabView)?.tabViewItems.map(\.label) ?? []
   check(
-    tabLabels == expectedTabs,
-    "settings window keeps 4 unique tabs when profiles.json is unreadable",
-    "tabs: \(tabLabels)")
+    wait(3) { settingsSidebar(in: windows.settingsWindow, preferences: preferences, selected: .apps) } != nil,
+    "settings sidebar keeps 4 unique sections when profiles.json is unreadable")
   let errorText = preferences.localized("App settings could not be saved. Changes are temporary.")
   let appsContent = preferences.localized("Remember blur by website")
   check(
-    containsStaticText(errorText, in: windows.settingsWindow)
-      && containsStaticText(appsContent, in: windows.settingsWindow),
+    wait(3) {
+      containsStaticText(errorText, in: windows.settingsWindow)
+        && containsStaticText(appsContent, in: windows.settingsWindow)
+    } != nil,
     "corrupt profile error and apps controls appear together in the Apps tab")
 }
 @MainActor func near(_ a: Rect, _ b: Rect) -> Bool {
@@ -1307,38 +1318,51 @@ setbuf(stdout, nil)
   // app, has to work without so much as looking at it.
   let windows = AppWindows(manager: manager, preferences: preferences)
   windows.openOnboarding()
-  for tab in [SettingsTab.general, .style, .shortcuts, .apps] {
+  let details: [(SettingsTab, String)] = [
+    (.general, preferences.localized("Interface Language")),
+    (.style, preferences.localized("Default Style for New Apps")),
+    (.shortcuts, preferences.localized("Restore Defaults")),
+    (.apps, preferences.localized("Remember blur by website")),
+  ]
+  for (tab, label) in details {
     windows.openSettings(tab: tab)
-    spin(0.15)
+    check(
+      wait(3) {
+        settingsSidebar(in: windows.settingsWindow, preferences: preferences, selected: tab)
+          && containsLabel(label, in: windows.settingsWindow)
+      } != nil,
+      "settings sidebar has 4 ordered sections and selects the matching detail", "\(tab): \(label)")
   }
+  check(
+    !containsStaticText(preferences.localized("App settings could not be saved. Changes are temporary."), in: windows.settingsWindow),
+    "healthy Apps settings show no profile error")
   windows.openSettings(tab: .general)
-  spin(0.3)
   let toolbarLabels = [
     preferences.localized("Hover Toolbar"), preferences.localized("Position"), preferences.localized("Hover Delay"),
     preferences.localized("Animation Speed"),
   ]
   check(
-    toolbarLabels.allSatisfy { containsLabel($0, in: windows.settingsWindow) },
+    wait(3) { toolbarLabels.allSatisfy { containsLabel($0, in: windows.settingsWindow) } } != nil,
     "general settings offer the hover toolbar position, delay and animation speed",
     toolbarLabels.filter { !containsLabel($0, in: windows.settingsWindow) }.joined(separator: ", "))
+  let originalLanguage = preferences.language
+  for language in [AppLanguage.simplifiedChinese, .english] {
+    preferences.language = language
+    check(
+      wait(3) {
+        windows.settingsWindow?.title == preferences.localized("General")
+          && settingsSidebar(in: windows.settingsWindow, preferences: preferences, selected: .general)
+          && containsLabel(preferences.localized("Interface Language"), in: windows.settingsWindow)
+      } != nil,
+      "open settings update the title, sidebar and controls together", language.rawValue)
+  }
+  preferences.language = originalLanguage
   // Switching the subtitle mask language in preferences must persist and never touch screen recording permission.
   manager.subtitleMaskLanguage = .chinese
   check(
     defaults.string(forKey: "subtitleMaskLanguage") == SubtitleMaskLanguage.chinese.rawValue,
     "subtitleMaskLanguage persists to UserDefaults")
   manager.subtitleMaskLanguage = .all
-  let healthyTabs = windows.settingsWindow?.contentView.flatMap(findTabView)?.tabViewItems.map(\.label) ?? []
-  check(
-    healthyTabs == [
-      preferences.localized("General"),
-      preferences.localized("Style"),
-      preferences.localized("Shortcuts"),
-      preferences.localized("Apps"),
-    ]
-      && !containsStaticText(
-        preferences.localized("App settings could not be saved. Changes are temporary."), in: windows.settingsWindow),
-    "settings window has 4 unique tabs without profile error by default",
-    "tabs: \(healthyTabs)")
   for window in NSApp.windows where window.isVisible && window.styleMask.contains(.titled) { window.close() }
   check(
     capture.looked == 0 && capture.asked == 0 && capture.opened == 0,
