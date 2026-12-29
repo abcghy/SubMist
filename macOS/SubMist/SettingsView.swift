@@ -241,8 +241,6 @@ final class AppWindows: NSObject, NSWindowDelegate {
       onDrawArea: { [weak self] in self?.startDrawingFromSettings() }
     )
     let controller = SettingsHostingController(rootView: rootView)
-    // Keep the same window minimum across forms, independent of the toolbar's safe area.
-    controller.sizingOptions.remove(.minSize)
     let window = NSWindow(contentViewController: controller)
     window.title = settingsState.selectedTab.title(preferences)
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
