@@ -453,22 +453,22 @@ final class AppBlur: Identifiable {
     switch hoverMachine.phase {
     case .idle, .hint:
       panel.setHintOpacity(hoverMachine.phase == .hint ? 0.45 : 0)
-      if let pointerX = hoverMachine.pendingAnchorX {
-        toolbarPanel.prepareHover(
-          bar: currentVisibleArea, screen: screenForToolbar(), playerBounds: playerFrame,
-          anchorX: toolbarPreferences.alignment.anchorX(pointerX: pointerX))
-      } else {
+      guard let pointerX = hoverMachine.pendingAnchorX else {
         toolbarPanel.hide()
+        return
+      }
+      let anchorX = toolbarPreferences.alignment.anchorX(pointerX: pointerX)
+      let screen = screenForToolbar()
+      // The warm-up windows float above other apps just like the toolbar, so they need the same clear spot.
+      if isHoverToolbarBlocked(screen: screen, anchorX: anchorX) {
+        toolbarPanel.hide()
+      } else {
+        toolbarPanel.prepareHover(bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
       }
     case .visible(let pointerX):
       let anchorX = toolbarPreferences.alignment.anchorX(pointerX: pointerX)
       let screen = screenForToolbar()
-      let estimatedSize = Size(width: 280, height: ToolbarLayout.toolbarHeight)
-      let proposed = ToolbarLayout.compute(
-        bar: currentVisibleArea, toolbarSize: estimatedSize, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
-      let blocked = OverlayStacking.isToolbarBlocked(
-        windows: lastWindows, player: lastPlayerID, ownWindowIDs: ownWindowIDs, area: currentVisibleArea, toolbar: proposed.frame)
-      if blocked {
+      if isHoverToolbarBlocked(screen: screen, anchorX: anchorX) {
         isToolbarBlocked = true
         hoverMachine.setBlocked(true)
         cancelHoverTimer()
@@ -479,6 +479,13 @@ final class AppBlur: Identifiable {
       panel.setHintOpacity(lastPeeking ? 0 : 0.30)
       toolbarPanel.show(mode: .hover, bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
     }
+  }
+
+  /// The toolbar frame is only known once it shows, so `isToolbarBlocked` cannot see a window over where it would rest.
+  private func isHoverToolbarBlocked(screen: Rect, anchorX: Double?) -> Bool {
+    let layout = toolbarPanel.hoverLayout(bar: currentVisibleArea, screen: screen, playerBounds: playerFrame, anchorX: anchorX)
+    return OverlayStacking.isToolbarBlocked(
+      windows: lastWindows, player: lastPlayerID, ownWindowIDs: ownWindowIDs, area: currentVisibleArea, toolbar: layout.frame)
   }
 
   private func scheduleHoverTimer(now: Double) {

@@ -577,17 +577,50 @@ setbuf(stdout, nil)
   check(
     wait(2) { !outgoing.isVisible && !toolbar.popoverPanel.isVisible && toolbar.motions[0].isSettled } != nil,
     "mode switch removes outgoing windows")
+  // The notice comes and goes after plain adjusting, as when OCR finds static text, and never takes over the controls.
+  func adjust(notice: String?) {
+    toolbar.show(
+      mode: .adjust, bar: Rect(x: screen.midX - 360, y: screen.midY, width: 720, height: 80),
+      screen: screen, playerBounds: screen, anchorX: nil, adjustNotice: notice)
+  }
   let controls = toolbar.panels
-  toolbar.show(
-    mode: .adjust, bar: Rect(x: screen.midX - 360, y: screen.midY, width: 720, height: 80),
-    screen: screen, playerBounds: screen, anchorX: nil, adjustNotice: "Notice")
+  let controlWidths = toolbar.capsuleFrames.map(\.width)
+  let controlLabels = [[String(localized: "Redraw Area"), String(localized: "Reset to Default")], [String(localized: "Done")]]
+  /// Each visible capsule reads out exactly its own text or buttons, with the width that content needs.
+  func adjustCapsules(notice: String?) -> (ok: Bool, detail: String) {
+    let expected = (notice.map { [[$0]] } ?? []) + controlLabels
+    let everything = Set(expected.flatMap { $0 } + ["Notice", "Another notice"])
+    let windows = toolbar.panels
+    let widths = toolbar.capsuleFrames.map(\.width)
+    let found = windows.map { window in everything.filter { containsLabel($0, in: window) } }
+    let ok =
+      windows.count == expected.count && widths.count == expected.count && windows.allSatisfy(\.isVisible)
+      && zip(found, expected).allSatisfy { $0 == Set($1) }
+      && Array(windows.suffix(2)) == controls && Array(widths.suffix(2)) == controlWidths
+      && widths.allSatisfy { $0 >= 44 }
+    return (ok, zip(widths, found).map { "\(Int($0)) \($1.sorted())" }.joined(separator: "; "))
+  }
+  check(
+    controls.count == 2 && wait(1) { adjustCapsules(notice: nil).ok } != nil, "plain adjusting shows redraw, reset and done",
+    adjustCapsules(notice: nil).detail)
+  adjust(notice: "Notice")
   check(
     controls.count == 2 && toolbar.panels.count == 3
       && toolbar.panels.allSatisfy { $0.isVisible && toolbar.ownWindowIDs.contains($0.windowNumber) },
     "adjust notice has its own window")
+  check(
+    wait(1) { adjustCapsules(notice: "Notice").ok } != nil, "a notice after plain adjusting keeps redraw and reset",
+    adjustCapsules(notice: "Notice").detail)
   let notice = toolbar.panel
-  show(.above, mode: .adjust)
+  adjust(notice: nil)
   check(!notice.isVisible && toolbar.panels == controls, "removing the notice keeps the two controls")
+  check(
+    wait(1) { adjustCapsules(notice: nil).ok } != nil, "removing the notice leaves no empty capsule",
+    adjustCapsules(notice: nil).detail)
+  adjust(notice: "Another notice")
+  check(
+    toolbar.panel === notice && wait(1) { adjustCapsules(notice: "Another notice").ok } != nil,
+    "a later notice returns to the notice capsule", adjustCapsules(notice: "Another notice").detail)
   toolbar.hide(immediate: true)
 
   // Mid-flight clicks land on what is drawn: the capsule where it is now, the video where it will be.
@@ -807,6 +840,8 @@ setbuf(stdout, nil)
   spin(0.8)
   player.send("restore")
   check(wait(3) { panel.isVisible && covered() } != nil, "comes back when it is restored")
+  // Restoring does not activate the stand-in, so on a busy desktop another app's window can stay over the bar.
+  player.send("front")
   spin(0.6)
 
   // Adjusting
@@ -1102,6 +1137,28 @@ setbuf(stdout, nil)
   blocker.process.terminate()
   player.send("front")
   spin(0.5)
+
+  // A window over where the toolbar would rest, clear of the bar, keeps away the toolbar and its warm-up glass too.
+  do {
+    let bar = blur.visibleArea
+    let spot = blur.toolbarPanel.hoverLayout(
+      bar: bar, screen: blur.toolbarScreen(), playerBounds: blur.currentPlayerFrame, anchorX: hoverPt.x
+    ).frame
+    let content = Rect(x: spot.x - 40, y: bar.y - 4 - 200, width: spot.width + 80, height: 200).appKit
+    let shelf = Stand(content.minX, content.minY, content.width, content.height, "shelf")
+    shelf.send("front")
+    spin(0.5)
+    let shelfFrame = shelf.window?.frame
+    let result = dwell(at: hoverPt, delay: blur.hoverMachine.showDelay)
+    check(
+      shelfFrame.map { $0.overlaps(spot) && !$0.overlaps(bar) } == true && result.warm.isEmpty && !result.early
+        && result.toolbar == nil && !blur.toolbarPanel.panels.contains(where: \.isVisible),
+      "a window over the toolbar's spot keeps the toolbar and its warm-up away",
+      "shelf \(shelfFrame.map { "\($0)" } ?? "none") spot \(spot) bar \(bar), warm \(result.warm.count)")
+    shelf.process.terminate()
+    player.send("front")
+    spin(0.5)
+  }
 
   // Close button hides this app's blur while preserving its saved area.
   let savedArea = blur.area

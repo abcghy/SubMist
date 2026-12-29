@@ -226,13 +226,18 @@ final class ToolbarPanel {
     }
   }
 
+  /// Where the hover toolbar rests for `bar`: the spot `prepareHover` warms and `show` then uses.
+  func hoverLayout(bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?) -> ToolbarLayout {
+    if hover.width == 0 { hover.measure(hasNotice: false) }
+    return ToolbarLayout.compute(
+      bar: bar, toolbarSize: Size(width: hover.width, height: ToolbarLayout.toolbarHeight),
+      screen: screen, playerBounds: playerBounds, anchorX: anchorX)
+  }
+
   // Let regular glass sample the player during dwell, before its first visible frame.
   func prepareHover(bar: Rect, screen: Rect, playerBounds: Rect?, anchorX: Double?) {
     guard model.usesAdaptiveGlass, !isVisible, hover.settled else { return }
-    if hover.width == 0 { hover.measure(hasNotice: false) }
-    let layout = ToolbarLayout.compute(
-      bar: bar, toolbarSize: Size(width: hover.width, height: ToolbarLayout.toolbarHeight),
-      screen: screen, playerBounds: playerBounds, anchorX: anchorX)
+    let layout = hoverLayout(bar: bar, screen: screen, playerBounds: playerBounds, anchorX: anchorX)
     if hover.preparing && hover.layout == layout { return }
     hover.layout = layout
     hover.preparing = true
@@ -252,7 +257,8 @@ final class ToolbarPanel {
     }
     if mode == .adjust && model.adjustNotice != adjustNotice {
       model.adjustNotice = adjustNotice
-      (adjust.contents[0] as? FirstMouseHostingView<ToolbarContentView>)?.rootView =
+      // Without a notice the visible capsules start at the controls, so address the notice by its fixed slot.
+      (adjust.host(at: 0) as? FirstMouseHostingView<ToolbarContentView>)?.rootView =
         ToolbarContentView(model: model, mode: .adjust, index: 0)
       row.width = 0
     }
@@ -619,6 +625,9 @@ private final class ToolbarRow {
     windows[index].contentView = container
     hosts.append(host)
   }
+
+  /// The capsule in `slot`, whether or not the row shows it. `contents` only lists the visible ones.
+  func host(at slot: Int) -> NSView { hosts[slot] }
 
   func setTiming(_ timing: ToolbarMotionTiming) {
     for i in motions.indices { motions[i].timing = timing }
